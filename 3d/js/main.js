@@ -1,0 +1,331 @@
+// Hunt the Wumpus 3D. This file starts everything, runs the frame loop and tells the story:
+// what happens when you walk into a cave, when an arrow lands, and how a hunt ends.
+import * as THREE from 'three';
+import { G } from './materials.js';
+import { Rules, ADJ, WARN } from './rules.js';
+import { CAVES, heightAt, toWorld, trail, paintAt, DIRT, solidsNear } from './world.js';
+import { makeMaps, makeGround, makeLake, makeGrass, makeTrees, makeBoulders, makeCaves, groundUniforms } from './land.js';
+import { makeSky } from './sky.js';
+import { makePost } from './post.js';
+import { Hero, Wumpus, Bats, Puffs, indoor } from './actors.js';
+import { caveInside, mouthPoint, cragAt } from './cavesdf.js';
+import { Input } from './input.js';
+import { Player } from './player.js';
+import { Archery } from './aim.js';
+import { Hud } from './hud.js';
+import { Sound } from './audio.js';
+import { clamp, damp, dampAngle, lerp, smooth, wrapAngle } from './util.js';
+
+const $ = id => document.getElementById(id), V3 = THREE.Vector3;
+const canvas = $('view');
+
+// ---------- OPTIONS ----------
+const options = { quality: 'auto', sens: 1, vol: 0.7, invert: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, names: false, clock: true };
+try { Object.assign(options, JSON.parse(localStorage.getItem('wumpus-3d') || '{}')); } catch { /* private browsing */ }
+const TIERS = {
+  low: { grass: 0.25, msaa: 0, ratio: 0.8, shadow: 1024 }, medium: { grass: 0.55, msaa: 2, ratio: 1, shadow: 2048 },
+  high: { grass: 1, msaa: 4, ratio: 1.25, shadow: 2048 }, ultra: { grass: 1, msaa: 4, ratio: 2, shadow: 4096 },
+};
+
+// ---------- SET THE STAGE ----------
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false }); }
+catch (e) { $('loading').textContent = 'This browser could not start WebGL 2. Try updating it, or turn on hardware acceleration.'; throw e; }
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.info.autoReset = false;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1, 2200);
+const breathe = () => new Promise(r => setTimeout(r, 0));            // let the page redraw between heavy steps
+
+const rules = new Rules(), input = new Input(canvas), player = new Player(camera), sound = new Sound(), hud = new Hud(rules);
+let grass, caves, sky, post, hero, wumpus, bats, puffs, archery;
+async function build() {
+  const step = async (t, f) => { $('loading').textContent = t; await breathe(); f(); };
+  await step('Raising the hills…', () => { makeMaps(); scene.add(makeGround(), makeLake()); });
+  await step('Planting the woods…', () => { scene.add(makeTrees(), makeBoulders()); grass = makeGrass(1); scene.add(grass); });
+  await step('Carving the caves…', () => { caves = makeCaves(); scene.add(caves.group); });
+  await step('Waking the wumpus…', () => {
+    sky = makeSky(scene); post = makePost(renderer); hero = new Hero(scene); wumpus = new Wumpus(scene); bats = new Bats(scene); puffs = new Puffs(scene); archery = new Archery(scene, player, camera);
+    connect();
+  });
+  try { await document.fonts.load('700 92px "Atkinson Hyperlegible"'); await document.fonts.load('40px "Pirata One"'); } catch { /* fall back to system fonts */ }
+}
+
+// ---------- GRAPHICS SETTINGS ----------
+let scaleNow = 1, grassNow = 1, frameMs = 16, sinceTune = 0;
+function applyQuality() {
+  const t = TIERS[options.quality] || TIERS.high, ratio = Math.min(devicePixelRatio || 1, t.ratio) * (options.quality === 'low' ? 0.8 : 1) * scaleNow;
+  const w = Math.max(320, Math.round(innerWidth * ratio)), h = Math.max(200, Math.round(innerHeight * ratio));
+  renderer.setSize(w, h, false); post.setSize(w, h, t.msaa); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  grass.userData.set(t.grass * grassNow);
+  if (sky.sun.shadow.mapSize.x !== t.shadow) { sky.sun.shadow.mapSize.set(t.shadow, t.shadow); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
+}
+// Automatic graphics: if frames are slow, draw fewer pixels, then less grass. Climb back when there is room.
+function tune(ms, dt) {
+  frameMs = lerp(frameMs, Math.min(ms, 100), 0.05); sinceTune += dt; if (options.quality !== 'auto' || sinceTune < 1.6 || document.hidden) return;
+  if (frameMs > 21 && (scaleNow > 0.56 || grassNow > 0.3)) { if (scaleNow > 0.72) scaleNow -= 0.1; else if (grassNow > 0.5) grassNow -= 0.25; else if (scaleNow > 0.56) scaleNow -= 0.08; else grassNow = 0.25; }
+  else if (frameMs < 11 && scaleNow < 1) scaleNow = Math.min(1, scaleNow + 0.06); else return;
+  sinceTune = 0; applyQuality();
+}
+function applyOptions() {
+  player.sensitivity = +options.sens; player.invert = options.invert; player.calm = options.calm; sound.setVolume(+options.vol); G.uWind.value = options.calm ? 0.35 : 1;
+  try { localStorage.setItem('wumpus-3d', JSON.stringify(options)); } catch { /* private browsing */ }
+  scaleNow = grassNow = 1; if (post) applyQuality();
+}
+
+// ---------- STATE ----------
+let state = 'title';                 // title | play | scene | over
+let paused = false, hour = 16.6, hourTo = null, cine = null, inside = -1, near = -1, beast = null, chaseRest = 0, edgeSaid = 0, tip = 0, introT = 0;
+const LOOK = new V3(), EYE = new V3(), t1 = new V3(), t2 = new V3();
+
+function newHunt() {
+  rules.newGame(); caves.reset(rules); archery.reset(); bats.stop(); wumpus.group.visible = false; wumpus.fall = 0; wumpus.roar = 0; beast = null; archery.beast = null; cine = null; puffs.life.fill(0);
+  const c = CAVES[rules.start], [x, z] = toWorld(c, 0, 19); player.reset(x, z, c.yaw); hero.show(true); hero.fresh = true; inside = -1;
+  caves.explore(rules.start); hero.setQuiver(rules.arrows); hud.vitals(); post.u.fade.value = 0; post.u.hurt.value = 0; state = 'play'; tip = 0;
+  hud.card(`Cave ${rules.label(rules.start)}`);
+  const s = rules.sensesAt(rules.start); hud.say(['You wake at the mouth of a cave with five arrows.', ...(s.length ? s.map(k => WARN[k]) : ['All is quiet.'])], 8);
+}
+// Run a short scripted scene. fn gets the time so far and may take over the camera.
+function play(seconds, fn, done) { cine = { t: 0, seconds, fn, done }; state = 'scene'; player.aiming = false; player.route = null; archery.release(); archery.on = false; player.vel.set(0, 0, 0); player.gliding = false; }
+
+// ---------- WALKING INTO CAVES ----------
+function enterCave(i) {
+  const c = CAVES[i], n = rules.label(i), first = !rules.visited.has(i), r = rules.enter(i);
+  if (first) hud.card(`Cave ${n}`);
+  if (r.type === 'wumpus') return eaten(c, n);
+  if (r.type === 'pit') return fallIn(c, n);
+  if (r.type === 'bat') return carried(c, n, r.to);
+  if (!caves.isLit(i)) { caves.explore(i); sound.explore(); } 
+  senseAloud(r.senses); hud.say([first ? `Cave ${n} is safe.` : `Cave ${n}.`, ...(r.senses.length ? r.senses.map(k => WARN[k]) : ['All is quiet.'])]);
+}
+function senseAloud(s) { if (s.includes('wumpus')) sound.smell(); if (s.includes('bat')) sound.rustle(); if (s.includes('pit')) sound.cold(); }
+
+function eaten(c, n) {
+  caves.unveil(c.i); caves.glow(c.i, 0.42); hero.show(false); const [x, z] = toWorld(c, 0, -3.4); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.speed = 0; wumpus.fall = 0;
+  hud.say([`You walk into cave ${n}.`, 'The wumpus is awake, and he is looking at you.'], 4); indoor.value = 1;
+  play(4.4, (t, dt) => {
+    wumpus.roar = smooth(0.9, 1.4, t) * smooth(2.7, 2.3, t); if (cine.last < 0.9 && t >= 0.9) { sound.roar(); player.shake = 1.2; }
+    const [ex, ez] = toWorld(c, options.calm ? 0 : Math.sin(t * 0.5) * 0.8, 6.4); EYE.set(ex, c.y + 1.9, ez); LOOK.copy(wumpus.pos); LOOK.y += 2.4; aimCamera(EYE, LOOK, 9, dt);
+    if (t > 2.6) { const k = smooth(2.6, 3.3, t), [lx, lz] = toWorld(c, 0, lerp(-3.4, 3.6, k * k)); wumpus.pos.set(lx, c.y + Math.sin(k * Math.PI) * 0.9, lz); wumpus.roar = 1; }
+    post.u.fade.value = smooth(3.05, 3.35, t);
+  }, () => finish('lost', 'The wumpus ate you', `You walked into cave ${n}, and he was home.`));
+}
+function fallIn(c, n) {
+  caves.unveil(c.i); const k = groundUniforms.uPits.value.find(p => Math.hypot(p.x - c.x, p.y - c.z) < 4); k.z = 0.01; const [hx, hz] = toWorld(c, 0, -1);
+  player.hole = { x: hx, z: hz, r: 4.2 }; rules.known.set(c.i, 'pit'); hud.say([`You walk into cave ${n}.`, 'The floor gives way!'], 4); sound.cold(); player.shake = 0.9;
+  const from = player.pos.clone();
+  play(4, (t, dt) => {
+    k.z = lerp(0.01, 4.4, smooth(0.2, 1.0, t)); if (t < 0.9) { if (Math.random() < 0.5) puffs.burst(t1.set(hx + (Math.random() - 0.5) * 7, c.y, hz + (Math.random() - 0.5) * 7), 2, 1.5, 0.7, 1.2, [0.24, 0.2, 0.17]); }
+    const g = smooth(0.35, 0.95, t); player.pos.x = lerp(from.x, hx, g); player.pos.z = lerp(from.z, hz, g); if (t > 0.8) { if (cine.last <= 0.8) sound.fall(); const f = t - 0.8; player.pos.y = c.y - 7.5 * f * f; player.grounded = false; }
+    const [ex, ez] = toWorld(c, 1.4, 4.6); EYE.set(ex, c.y + 3.1, ez); LOOK.copy(player.pos); LOOK.y = Math.max(LOOK.y + 1, c.y - 14); aimCamera(EYE, LOOK, 7, dt); post.u.fade.value = smooth(2.5, 3.6, t);
+  }, () => finish('lost', 'You fell into a bottomless pit', `Cave ${n} had no floor. You are still falling.`));
+}
+function carried(c, n, to) {
+  caves.unveil(c.i); caves.glow(c.i, 0.42); const d = CAVES[to], [mx, mz] = toWorld(c, 0, 14), [ex, ez] = toWorld(d, 0, 20), m = rules.label(to), start = player.pos.clone();
+  hud.say([`Super bats in cave ${n} grab you and whisk you away!`], 4); sound.bats(); bats.start(t1.copy(start).setY(start.y + 2));
+  const A = new V3(mx, c.y + 3, mz), B = new V3(ex, heightAt(ex, ez), ez), high = Math.max(A.y, B.y) + 34, len = A.distanceTo(B), seconds = options.calm ? 2.4 : 3.2 + len / 48;
+  play(seconds, (t, dt) => {
+    const p = player.pos, k = smooth(0.9, seconds, t), was = t2.copy(p).clone();
+    if (t < 1) p.lerpVectors(start, A, smooth(0.1, 1, t)); else { p.lerpVectors(A, B, k); p.y = lerp(A.y, B.y, k) + Math.sin(k * Math.PI) * (high - Math.max(A.y, B.y)); }
+    p.y = Math.max(p.y, heightAt(p.x, p.z)); player.grounded = false; player.yaw = dampAngle(player.yaw, Math.atan2(B.x - A.x, B.z - A.z), 4, dt); if (Math.floor(t * 1.3) !== Math.floor((t - dt) * 1.3)) sound.bats();
+    t2.copy(p); t2.y += 2.5; bats.update(dt, t2, 0.7, 0, was.subVectors(p, was)); caves.glow(c.i, t > 1.5 ? 0 : 0.42);
+    if (options.calm) { post.u.fade.value = smooth(0.3, 0.8, t) * smooth(seconds, seconds - 0.5, t); LOOK.copy(t > 1 ? B : p); LOOK.y += 1.5; EYE.set(...(t > 1 ? toWorld(d, 2, 28) : toWorld(c, 3, 24)).flatMap((q, i) => i ? [LOOK.y + 3, q] : [q])); aimCamera(EYE, LOOK, 99, dt); return; }
+    const a = Math.atan2(B.x - A.x, B.z - A.z) + 0.5; EYE.set(p.x - Math.sin(a) * 9, p.y + 3.2, p.z - Math.cos(a) * 9); EYE.y = Math.max(EYE.y, heightAt(EYE.x, EYE.z) + 1); for (let k = 0; k < 20 && cragAt(EYE.x, EYE.y, EYE.z) < 2; k++) EYE.y += 0.8; LOOK.set(p.x + Math.sin(a) * 5, p.y + 0.4, p.z + Math.cos(a) * 5); aimCamera(EYE, LOOK, 5, dt);
+  }, () => {
+    const s = rules.dropAt(to); player.reset(ex, ez, d.yaw); player.camYaw = d.yaw + Math.PI; player.yaw = d.yaw + Math.PI; post.u.fade.value = 0; caves.explore(to); state = 'play'; inside = -1; flyOff = 1.6; flyAt.copy(player.pos).setY(player.pos.y + 3);
+    puffs.burst(player.pos, 14, 3, 0.7, 1, [0.42, 0.33, 0.22]); sound.land(8); hud.card(`Cave ${m}`); senseAloud(s); hud.say([`The bats drop you at cave ${m}.`, ...(s.length ? s.map(k => WARN[k]) : ['All is quiet.'])], 7);
+  });
+}
+let flyOff = 0; const flyAt = new V3();
+let burst = null;                    // bats fleeing a cave after a hit: { at, t }
+
+// ---------- ARROWS LANDING ----------
+function connect() {
+  Object.assign(archery.events, {
+    canDraw: () => { if (rules.arrows > 0) return true; hud.say('Your quiver is empty.'); return false; },
+    draw: () => sound.draw(), lock: () => sound.lock(), nothing: () => hud.say('Nothing to lock on to in that direction.', 2),
+    shot: p => { rules.arrows--; hero.setQuiver(rules.arrows); hud.vitals(); sound.shoot(p); },
+    picked: () => { rules.arrows++; hero.setQuiver(rules.arrows); hud.vitals(); sound.pick(); hud.say(`Arrow recovered. You have ${rules.arrows}.`, 2.5); },
+    landed: (r, p) => {
+      if (rules.result) return;
+      if (r.hit === 'cave') return arrowInCave(r.i);
+      if (r.hit === 'beast') return slayOutside();
+      if (r.hit === 'water') { puffs.burst(p, 8, 2.5, 0.4, 0.7, [0.7, 0.85, 0.9], -4); hud.say('Your arrow is lost in the water.', 3); } else { sound.thunk(); puffs.burst(p, 5, 1.2, 0.3, 0.6, [0.45, 0.38, 0.28]); }
+      lastArrow();
+    },
+  });
+  hero.stepSound = run => { const stone = inside >= 0; sound.step(run, stone); if (run > 0.6 && player.grounded && paintAt(DIRT, player.pos.x, player.pos.z) > 0.4) puffs.burst(player.pos, 2, 0.7, 0.35, 0.8, [0.42, 0.33, 0.22]); };
+  player.onJump = () => sound.jump(); player.onGlide = on => sound.sail(on); player.onLand = v => { sound.land(v); if (v > 7) puffs.burst(player.pos, 10, 2.4, 0.5, 0.9, [0.42, 0.36, 0.24]); };
+  player.onEdge = () => { if (edgeSaid <= 0) { hud.say('The mountains are too steep. The hunt is back in the valley.', 3); edgeSaid = 12; } };
+  wumpus.stomp = p => { const d = p.distanceTo(player.pos), k = clamp(1 - d / 90); sound.stomp(k * k); player.shake = Math.max(player.shake, 0.55 * clamp(1 - d / 40)); puffs.burst(p, 5, 2.6, 1.5, 1.5, [0.40, 0.32, 0.22]); };
+  input.onUnlock = () => { if (state === 'play' && !paused) openDialog('pause'); };
+}
+function lastArrow() { if (rules.arrows === 0 && !archery.flying.length && !archery.stuck.length && !rules.result && state === 'play') { rules.end('lost'); setTimeout(() => finish('lost', 'You ran out of arrows', 'The wumpus is still out there, and you have nothing left to shoot.'), 1400); } }
+
+function arrowInCave(i) {
+  const n = rules.label(i), r = rules.arrowInto(i), at = new V3(...mouthPoint(CAVES[i], 11, 2)); near = -1;
+  if (r.type === 'wumpus') return slayInCave(i);
+  if (r.type === 'bat') { caves.unveil(i); bats.start(at); burst = { at, t: 0 }; sound.bats(); puffs.burst(at, 22, 5, 1.1, 1.4, [0.24, 0.18, 0.36]); hud.say(`Your arrow scatters the super bats in cave ${n}. That cave is safe now.`); return lastArrow(); }
+  sound.thunk(); const lines = [r.type === 'pit' ? `Your arrow flies into cave ${n}, and falls, and falls. There is a bottomless pit in there.` : `Your arrow flies into cave ${n} and hits nothing.`];
+  if (r.woke) { lines.push('Something roars. The wumpus is awake and running for a new cave!'); loose(); }
+  hud.say(lines, 7); lastArrow();
+}
+
+// ---------- THE WUMPUS IN THE OPEN ----------
+function loose() {
+  const { from, to } = rules.roaming, c = CAVES[from], [x, z] = toWorld(c, 0, 8), d = Math.hypot(x - player.pos.x, z - player.pos.z); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.fall = 0; wumpus.speed = 0;
+  beast = { kind: 'beast', pos: new V3(x, c.y + 2.2, z), vel: new V3(), to, phase: 'out', t: 0, hit: 0, chase: 0 }; archery.beast = beast; sound.roar(clamp(d / 220)); chaseRest = 0; caves.unveil(from);
+}
+function runBeast(dt) {
+  if (!beast) return;
+  const b = beast, p = wumpus.pos, dest = CAVES[b.to], home = CAVES[rules.roaming.from]; b.t += dt; b.hit = Math.max(0, b.hit - dt); chaseRest = Math.max(0, chaseRest - dt);
+  const gap = Math.hypot(player.pos.x - p.x, player.pos.z - p.z); let gx, gz, top = 10.5;
+  if (b.phase === 'out') { [gx, gz] = toWorld(home, 0, 21); if (Math.hypot(gx - p.x, gz - p.z) < 2.5) b.phase = 'run'; }
+  if (b.phase === 'run') {
+    [gx, gz] = toWorld(dest, 0, 21); if (Math.hypot(gx - p.x, gz - p.z) < 3.5) b.phase = 'in';
+    // If you get close he comes for you, for a while. Caves are too tight for him to follow you into.
+    if (gap < 24 && inside < 0 && chaseRest <= 0 && state === 'play') { b.chase += dt; if (b.chase > 7) { chaseRest = 9; b.chase = 0; } gx = player.pos.x; gz = player.pos.z; top = 8.2; if (!b.warned) { b.warned = true; hud.say('The wumpus has seen you. Run, or shoot!', 3); sound.roar(0.1); } } else if (chaseRest <= 0) b.chase = 0;
+  }
+  if (b.phase === 'in') { [gx, gz] = toWorld(dest, 0, -1.5); top = 7; if (Math.hypot(gx - p.x, gz - p.z) < 1.6 || b.t > 90) return settleBeast(); }
+  let dx = gx - p.x, dz = gz - p.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+  if (b.phase === 'run') for (const c of CAVES) {                           // steer round crags and the lake
+    const cx = c.x - p.x, cz = c.z - p.z, q = Math.hypot(cx, cz); if (q > 27 || (c === dest && d < 24) || (c === home && b.t < 4)) continue; const ahead = (cx * dx + cz * dz) / q; if (ahead < -0.1) continue; const sgn = Math.sign(cx * dz - cz * dx) || 1, w = smooth(27, 17, q) * 1.9; dx += (-cz / q * -sgn) * -w - cx / q * w * 0.45; dz += (cx / q * -sgn) * -w - cz / q * w * 0.45;
+  }
+  const lake = Math.hypot(p.x, p.z); if (b.phase === 'run' && lake < 36) { const w = smooth(36, 26, lake) * 1.6; dx += p.x / lake * w; dz += p.z / lake * w; }
+  wumpus.yaw = dampAngle(wumpus.yaw, Math.atan2(dx, dz), 4.5, dt); wumpus.speed = damp(wumpus.speed, b.hit > 2.6 ? 0 : top, 2.5, dt);
+  const vx = Math.sin(wumpus.yaw) * wumpus.speed, vz = Math.cos(wumpus.yaw) * wumpus.speed; p.x += vx * dt; p.z += vz * dt; p.y = damp(p.y, heightAt(p.x, p.z), 14, dt); b.pos.set(p.x, p.y + 2.2, p.z); b.vel.set(vx, 0, vz); wumpus.roar = damp(wumpus.roar, b.t < 1.4 || b.hit > 2.4 ? 0.9 : 0, 6, dt);
+  if (gap < 3.3 && b.hit <= 0 && state === 'play' && inside < 0 && Math.abs(player.pos.y - p.y) < 3.2) {
+    b.hit = 3.6; chaseRest = 6; b.chase = 0; const h = rules.hurt(); hud.vitals(); sound.hurt(); player.shake = 1; post.u.hurt.value = 1; const k = 1 / (gap || 1); player.vel.set((player.pos.x - p.x) * k * 13, 6, (player.pos.z - p.z) * k * 13); player.grounded = false; player.air = 1;
+    if (!h) { play(1.8, t => { post.u.fade.value = smooth(0.7, 1.6, t); player.follow3(0.016); }, () => finish('lost', 'The wumpus caught you', 'He was faster than he looks.')); } else hud.say(`The wumpus knocks you down! ${h} ${h === 1 ? 'heart' : 'hearts'} left.`, 3);
+  }
+}
+function settleBeast() {
+  const to = beast.to, n = rules.label(to); beast = null; archery.beast = null; if (archery.lock?.kind === 'beast') archery.release();
+  if (rules.settle(inside)) return eaten(CAVES[to], n);
+  wumpus.group.visible = false; near = -1; const far = Math.hypot(CAVES[to].x - player.pos.x, CAVES[to].z - player.pos.z);
+  if (inside >= 0) { const s = rules.senses.get(inside); senseAloud(s); hud.say(['You hear a rumbling, then silence. He has settled in a new cave.', ...s.map(k => WARN[k])]); } else hud.say(far < 95 ? 'The wumpus squeezes into a new cave. Did you see which one?' : 'You hear a rumbling, then silence. The wumpus has a new cave.');
+}
+
+// ---------- WINNING ----------
+function slayInCave(i) {
+  const c = CAVES[i]; beast = null; archery.beast = null; caves.unveil(i); wumpus.group.visible = true; wumpus.fall = 0; sound.roar(0.1); hud.say(`Your arrow flies into cave ${rules.label(i)}. Something very large is upset about it.`, 4);
+  const [fx, fz] = toWorld(c, 0, 17.5); if (Math.hypot(player.pos.x - fx, player.pos.z - fz) < 8) { const [px, pz] = toWorld(c, -9, 20); player.pos.set(px, heightAt(px, pz), pz); }
+  topple((t, dt) => { const z = lerp(4, 17.5, smooth(0.5, 2.4, t)), [x, w] = toWorld(c, Math.sin(t * 4) * 0.5, z); wumpus.pos.set(x, heightAt(x, w), w); wumpus.yaw = c.yaw; wumpus.speed = t < 2.4 ? 4 : 0; }, viewOf(fx, fz, c.yaw));
+}
+function slayOutside() {
+  rules.shotRoamingWumpus(); const yaw = wumpus.yaw, v = beast.vel.clone(), from = wumpus.pos.clone(); beast = null; archery.beast = null; sound.roar(0.1); hud.say('Your arrow finds the wumpus on the run!', 4);
+  topple((t, dt) => { const s = Math.max(0, 1 - t / 2.2); wumpus.speed = 8 * s; from.addScaledVector(v, dt * s); from.y = heightAt(from.x, from.z); wumpus.pos.copy(from); }, viewOf(from.x + v.x * 1.1, from.z + v.z * 1.1, yaw));
+}
+// Find a good place to film from: level or higher ground in front, with nothing in the way.
+function viewOf(x, z, yaw) {
+  let best = null, bs = 1e9; const y = heightAt(x, z) + 2.4;
+  for (const o of [0.45, -0.45, 0, 0.9, -0.9, 1.4, -1.4, 2.2, -2.2]) for (const d of [15, 11.5]) {
+    const ex = x + Math.sin(yaw + o) * d, ez = z + Math.cos(yaw + o) * d, ey = heightAt(ex, ez) + 2.8; let s = Math.abs(o) * 1.5 + Math.max(0, y - ey) * 4 + Math.max(0, ey - y - 3) + (d < 15 ? 1 : 0);
+    for (let k = 0.1; k < 0.95; k += 0.08) { const px = lerp(ex, x, k), py = lerp(ey, y, k), pz = lerp(ez, z, k); if (cragAt(px, py, pz) < 0.4 || py < heightAt(px, pz) + 0.6) s += 4; for (const q of solidsNear(px, pz)) if (Math.hypot(q.x - px, q.z - pz) < q.r + 1.4) s += 1.5; }
+    if (s < bs) { bs = s; best = [ex, ez]; }
+  }
+  return best;
+}
+function topple(move, eye) {
+  let first = true;
+  play(8.5, (t, dt) => {
+    move(t, dt); wumpus.roar = smooth(0.2, 0.6, t) * smooth(3, 2.4, t); wumpus.fall = smooth(2.5, 3.5, t) ** 2; if (cine.last < 3.45 && t >= 3.45) { sound.stomp(1); player.shake = 1.1; puffs.burst(wumpus.pos, 40, 7, 2.2, 2, [0.46, 0.38, 0.27]); }
+    if (cine.last < 4.2 && t >= 4.2) sound.win(); if (t > 3.6 && Math.random() < 0.4) puffs.add(t1.copy(wumpus.pos).add(t2.set((Math.random() - 0.5) * 6, Math.random() * 2, (Math.random() - 0.5) * 6)), t2.set(0, 1.5, 0), 0.22, 2.4, [1.6, 1.25, 0.5], 0.8);
+    const [ex, ez] = eye; EYE.set(ex, heightAt(ex, ez) + 2.4 + smooth(4, 8, t) * 3, ez); LOOK.copy(wumpus.pos); LOOK.y += lerp(2.4, 1, smooth(2.6, 4, t)); aimCamera(EYE, LOOK, first ? 99 : 3, dt); first = false;
+  }, () => finish('won', 'You killed the wumpus', 'Good job, buddy! The valley can sleep tonight.'));
+}
+function finish(result, title, text) {
+  state = 'over'; rules.result = result; hud.vitals(); if (result === 'lost') sound.lose(); $('endh').textContent = title; $('endtext').textContent = text;
+  const w = rules.hz.indexOf('wumpus'), where = result === 'won' || w < 0 ? '' : `The wumpus was in cave ${rules.label(w)}. `; $('endfacts').textContent = `${where}You explored ${rules.visited.size} of 20 caves and had ${rules.arrows} ${rules.arrows === 1 ? 'arrow' : 'arrows'} left.`; openDialog('end');
+}
+
+// Ease the camera toward a place and a point to look at. Used by scripted scenes.
+const camAt = new V3(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+function aimCamera(eye, look, rate, dt) {
+  const k = rate > 50 ? 1 : 1 - Math.exp(-rate * dt); camera.position.lerp(eye, k); m4.lookAt(camera.position, look, camAt.set(0, 1, 0)); q.setFromRotationMatrix(m4); camera.quaternion.slerp(q, Math.min(1, k * 1.6));
+  if (player.shake > 0 && !options.calm) { const s = player.shake ** 2 * 0.1; camera.position.x += (Math.random() - 0.5) * s; camera.position.y += (Math.random() - 0.5) * s; } player.shake = Math.max(0, player.shake - dt * 1.4);
+  if (Math.abs(camera.fov - 52) > 0.1) { camera.fov = damp(camera.fov, 52, 5, dt); camera.updateProjectionMatrix(); } camera.updateMatrixWorld();
+}
+
+// ---------- MENUS ----------
+const anyOpen = () => document.querySelector('dialog[open]');
+function openDialog(id) {
+  paused = true; input.active = false; input.clear(); input.release(); if (id === 'map') hud.draw($('bigmap'), player, true, beast); if (id === 'options') fillOptions();
+  const d = $(id); d.dataset.from = anyOpen()?.id || ''; if (!d.open) d.showModal();
+}
+function resume() { paused = false; input.active = state !== 'title'; input.clear(); last = 0; if (state !== 'title') { canvas.focus({ preventScroll: true }); if (!input.noLock) input.grab(); } }
+document.addEventListener('click', e => { const o = e.target.closest('[data-open]'), c = e.target.closest('[data-close]'); if (o) openDialog(o.dataset.open); if (c) c.closest('dialog').close(); });
+document.querySelectorAll('dialog').forEach(d => {
+  d.addEventListener('close', () => { if (!anyOpen()) { if (state === 'over') openDialog('end'); else resume(); } });
+  d.addEventListener('cancel', e => { if (d.id === 'end') e.preventDefault(); });
+  // The key that opened a panel closes it too.
+  d.addEventListener('keydown', e => { if (e.target.matches('input,select')) return; const k = { map: 'KeyM', help: 'KeyH', pause: 'KeyP' }[d.id]; if (e.code === k) { e.preventDefault(); d.close(); } if (d.id === 'end' && e.code === 'KeyN') again(); });
+});
+function again() { state = 'play'; paused = false; document.querySelectorAll('dialog[open]').forEach(d => d.close()); newHunt(); }
+$('again').onclick = again; $('restart').onclick = again;
+const FIELDS = { quality: 'quality', sens: 'sens', vol: 'vol', invert: 'invert', calm: 'calm', names: 'names', clock: 'clock' };
+function fillOptions() { for (const [id, k] of Object.entries(FIELDS)) { const e = $(id); e.type === 'checkbox' ? (e.checked = options[k]) : (e.value = options[k]); } }
+for (const [id, k] of Object.entries(FIELDS)) $(id).addEventListener('input', e => { options[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; applyOptions(); });
+addEventListener('resize', () => post && applyQuality());
+
+// ---------- EACH FRAME ----------
+function takeInput(dt) {
+  if (input.hit('pause')) return openDialog('pause'); if (input.hit('map')) return openDialog('map'); if (input.hit('help')) return openDialog('help');
+  if (input.hit('repeat')) { const i = inside >= 0 ? inside : near; hud.say(i >= 0 && rules.visited.has(i) ? [inside >= 0 ? '' : `Last sensed in cave ${rules.label(i)}:`, ...(rules.senses.get(i) || []).map(k => WARN[k]), (rules.senses.get(i) || []).length ? '' : 'All is quiet.'] : 'You sense nothing out here. Step into a cave.'); }
+  if (input.hit('time')) { const hours = [6.6, 10.5, 16.6, 18.5, 22.5], k = hours.findIndex(n => n > hour + 0.3); hourTo = k < 0 ? hours[0] + 24 : hours[k]; hud.say(['Sunrise.', 'Morning.', 'Golden hour.', 'Sunset.', 'Night.'][Math.max(k, 0)], 2); }
+  if (input.hit('mute')) { options.vol = options.vol > 0 ? 0 : 0.7; applyOptions(); hud.say(options.vol > 0 ? 'Sound on.' : 'Sound off.', 2); }
+  for (let k = 0; k < 3; k++) if (input.hit(`trail${k + 1}`)) walkTrail(k);
+}
+// The cave whose front step you are nearest to, or -1 out in the open.
+function besideCave() { let best = -1, bd = 24; for (const c of CAVES) { const [x, z] = toWorld(c, 0, 13), d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; best = c.i; } } return best; }
+function walkTrail(k) {
+  if (rules.result) return; if (near < 0) return hud.say('No signpost close by. Walk to a cave first.', 3);
+  const j = ADJ[near][k], pts = [...trail(near, j)]; if (inside >= 0) pts.unshift(toWorld(CAVES[near], 0, 6), toWorld(CAVES[near], 0, 12));
+  let i = 0, best = 1e9; if (inside < 0) pts.forEach((p, n) => { const d = Math.hypot(p[0] - player.pos.x, p[1] - player.pos.z); if (d < best && n < pts.length / 2) { best = d; i = n; } });
+  const goal = rules.label(j); hud.say(`Following the trail to cave ${goal}. Hold Shift to run. Move to stop.`, 3);
+  player.route = { pts, i, face: CAVES[j].yaw + Math.PI, done: ok => { if (ok) player.settleYaw = CAVES[j].yaw + Math.PI; hud.say(ok ? `You are outside cave ${goal}.` : 'Something is in the way.', 3); } };
+}
+function hints() {
+  const flat = player.aiming ? (archery.lock ? 'Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw, let go to shoot. <kbd>Q</kbd> next target' : '<kbd>Q</kbd> locks on. Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw')
+    : !input.locked && !input.noLock && (input.ever || tip < 25) ? 'Click the view to steer with the mouse' : tip < 9 ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk. <kbd>Shift</kbd> run. <kbd>Space</kbd> jump, hold to glide' : tip < 22 ? 'Hold <kbd>right button</kbd> to aim. <kbd>Q</kbd> locks on to a cave' : tip < 32 ? '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> follow a trail. <kbd>H</kbd> all controls' : '';
+  hud.hint(flat);
+}
+function update(dt) {
+  G.uTime.value += dt; if (hourTo !== null) { hour = Math.min(hour + dt * 2.6, hourTo); if (hour >= hourTo) hourTo = null; } else if (options.clock) hour += dt / 45; if (hour >= 24) { hour -= 24; if (hourTo !== null) hourTo -= 24; } sky.setTime(hour);
+  edgeSaid -= dt;
+  if (state === 'title') { flyover(dt); return; }
+  if (state === 'play') {
+    tip += dt; takeInput(dt); if (paused) return;
+    archery.update(dt, input, true); if (!archery.lock) player.look(dt, input);
+    if (player.settleYaw !== undefined) { player.camYaw = dampAngle(player.camYaw, player.settleYaw, 4, dt); if (Math.abs(wrapAngle(player.camYaw - player.settleYaw)) < 0.03 || input.dx || player.aiming) player.settleYaw = undefined; }
+    // Time runs slowly while you aim in mid-air.
+    const slow = player.aiming && !player.grounded && player.pos.y - player.floor() > 1.5 ? 0.3 : 1; player.move(dt * slow, input);
+    const now = caveInside(player.pos.x, player.pos.y + 0.9, player.pos.z, 5.8), still = inside >= 0 && caveInside(player.pos.x, player.pos.y + 0.9, player.pos.z, 9) === inside;
+    if (now >= 0 && now !== inside && !rules.result) { inside = now; enterCave(now); } else if (now < 0 && !still) inside = -1;
+    near = inside >= 0 ? inside : besideCave();
+    if (state === 'play') { runBeast(dt); archery.fly(dt * slow); }
+    if (state === 'play') player.follow3(dt);
+    hints();
+  } else if (state === 'scene') { cine.last = cine.t; cine.t += dt; const s = cine; s.fn(s.t, dt); archery.fly(dt); if (s.t >= s.seconds && cine === s) { cine = null; s.done(); } }
+  indoor.value = damp(indoor.value, inside >= 0 ? 1 : 0, 4, dt); post.u.hurt.value = damp(post.u.hurt.value, 0, 1.6, dt); post.u.focus.value = player.aim * 0.8; post.u.expo.value = lerp(1, 1.28, indoor.value);
+  hero.update(dt, { pos: player.pos, yaw: player.yaw, speed: state === 'play' ? player.speed : 0, grounded: player.grounded, gliding: player.gliding, aiming: player.aiming, draw: archery.draw, hasArrow: rules.arrows > 0, pitch: player.camPitch });
+  wumpus.update(dt); if (burst) { burst.t += dt; bats.update(dt, burst.at, 0.7, smooth(0.25, 2.6, burst.t)); if (burst.t > 2.7) { burst = null; bats.stop(); } } if (flyOff > 0) { flyOff -= dt; bats.update(dt, flyAt, 0.9, smooth(1.6, 0, flyOff)); if (flyOff <= 0) bats.stop(); }
+  puffs.update(dt); caves.update(dt); G.uPlayer.value.copy(player.pos); sky.follow(state === 'scene' ? LOOK : player.pos); sound.update(clamp((camera.position.y - 6) / 45), indoor.value, !!beast);
+  $('hud').classList.toggle('cinema', state !== 'play'); hud.tick(dt); hud.place(near, inside >= 0); hud.targeting(player, archery, camera); hud.stamina(player.stamina, player.tired); hud.beast(beast, player); hud.names(options.names, camera, caves);
+  if ((miniT -= dt) <= 0) { miniT = 0.08; hud.draw($('mini'), player, false, beast); }
+}
+let miniT = 0;
+// The title screen: a slow flight over the valley.
+function flyover(dt) {
+  introT += options.calm ? 0 : dt * 0.028; const a = introT + 0.55, r = 118; EYE.set(Math.cos(a) * r, 0, Math.sin(a) * r); EYE.y = heightAt(EYE.x, EYE.z) + 17; const b = a + 1.15; LOOK.set(Math.cos(b) * 60, 9, Math.sin(b) * 60); camera.position.copy(EYE); camera.lookAt(LOOK); if (camera.fov !== 50) { camera.fov = 50; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(); caves.update(dt); sky.follow(t1.lerpVectors(EYE, LOOK, 0.4)); G.uPlayer.value.set(0, -99, 0);
+}
+let last = 0;
+function frame(now) {
+  requestAnimationFrame(frame); if (game.manual) return; const ms = last ? now - last : 16; last = now;
+  if (!paused || state === 'title') { const dt = Math.min(ms / 1000, 0.05); update(dt); tune(ms, dt); } input.endFrame(); renderer.info.reset(); post.render(scene, camera);
+}
+
+$('start').onclick = () => { sound.start(); $('title').hidden = true; $('hud').hidden = false; newHunt(); resume(); };
+// For tinkering in the browser console, for example: wumpus.hour(22) or wumpus.rules.hz
+export const game = window.wumpus = { rules, player, input, archery: null, options, manual: false, hour: h => { hour = h; hourTo = null; }, step: dt => { update(dt); input.endFrame(); }, draw: () => post.render(scene, camera), get state() { return state; }, get near() { return near; }, get inside() { return inside; }, get beast() { return beast; }, stats: () => ({ ms: +frameMs.toFixed(1), scale: scaleNow, grass: grassNow, calls: renderer.info.render.calls, triangles: renderer.info.render.triangles }), scene, camera, CAVES, toWorld, enter: enterCave };
+
+build().then(() => { game.archery = archery; caves.reset(rules); hero.show(false); applyOptions(); post.u.fade.value = 0; $('loading').textContent = 'Ready.'; $('start').disabled = false; $('start').focus(); game.ready = true; requestAnimationFrame(frame); })
+  .catch(e => { console.error(e); $('loading').textContent = `Something went wrong while building the valley: ${e.message}`; });

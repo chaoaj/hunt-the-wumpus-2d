@@ -1,0 +1,69 @@
+/* Same cave colours as the 2D game. Text pairs meet WCAG AA contrast (4.5:1 or better). */
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-latin-400-normal.woff2) format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Atkinson Hyperlegible"; src: url(fonts/atkinson-hyperlegible-latin-700-normal.woff2) format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Pirata One"; src: url(fonts/pirata-one-latin-400-normal.woff2) format("woff2"); font-display: swap; }
+:root { --bg: #120f0b; --ink: #f3ecdf; --soft: #d3c5b0; --rim: #a08b73; --glow: #5ee0c8; --red: #ff9585; --bat: #d2bcff; --wind: #a6d4ff; --gold: #ffd27a; --glass: rgb(18 15 11 / .78); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.5 "Atkinson Hyperlegible", system-ui, sans-serif; overflow: hidden; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#view:focus-visible { box-shadow: inset 0 0 0 3px var(--glow); }
+h1, h2, h3, p, ul { margin: 0; }
+kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border: 1px solid var(--rim); border-bottom-width: 3px; border-radius: 5px; background: #2a221a; color: var(--ink); font: inherit; font-size: .88em; text-align: center; }
+
+/* ---------- in play ---------- */
+#hud { position: fixed; inset: 0; pointer-events: none; }
+.vitals { position: absolute; left: 24px; top: 20px; display: grid; gap: 8px; justify-items: start; }
+#hearts { display: flex; gap: 6px; filter: drop-shadow(0 1px 2px #000a); }
+#hearts svg { width: 32px; height: 32px; }
+.quiver { display: flex; align-items: center; gap: 10px; padding: 3px 12px 3px 8px; background: var(--glass); border-radius: 6px; }
+#quiver { display: flex; gap: 3px; } #quiver svg { width: 9px; height: 28px; } #quiver .spent { opacity: .28; }
+.here { position: absolute; left: 24px; bottom: 24px; width: min(330px, 30vw); padding: 12px 16px 14px; background: var(--glass); border-radius: 8px; border-left: 4px solid var(--glow); }
+.here h2 { font: 400 30px/1.1 "Pirata One", serif; }
+.here ul, .key { list-style: none; padding: 0; }
+#senses { margin: 6px 0 8px; } #senses li, .key li { display: flex; gap: 9px; align-items: center; line-height: 1.3; padding: 3px 0; }
+#senses svg, .key svg { flex: none; width: 24px; height: 24px; }
+#trails { display: flex; flex-wrap: wrap; gap: 5px 14px; } #trails li { white-space: nowrap; }
+.mini { position: absolute; right: 24px; bottom: 24px; display: grid; justify-items: center; gap: 4px; }
+.mini canvas { width: 210px; height: 210px; border-radius: 50%; border: 3px solid var(--rim); background: var(--glass); }
+.mini span { padding: 1px 8px; background: var(--glass); border-radius: 6px; font-size: 15px; }
+#reticle { position: absolute; left: 50%; top: 50%; width: 120px; height: 120px; margin: -60px 0 0 -60px; fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; }
+#reticle .under { stroke: #000b; stroke-width: 6; } #reticle .dot { fill: var(--ink); stroke: #000b; stroke-width: 1.4; }
+#power { stroke: var(--gold); stroke-width: 5; stroke-dasharray: 0 100; transform: rotate(-90deg); stroke-linecap: butt; }
+#mark { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#mark svg { position: absolute; width: var(--s, 90px); height: var(--s, 90px); left: calc(var(--s, 90px) / -2); top: calc(var(--s, 90px) / -2); fill: none; stroke: var(--ink); stroke-width: 5; overflow: visible; }
+#mark .under { stroke: #000b; stroke-width: 11; }
+#mark.clear path:not(.under) { stroke: var(--glow); } #mark.blocked path:not(.under) { stroke: var(--gold); stroke-dasharray: 7 7; }
+#mark.locked svg { animation: snap .22s ease-out; }
+@keyframes snap { from { transform: scale(1.6) rotate(20deg); } }
+#mark p { position: absolute; top: calc(var(--s, 90px) / 2 + 8px); transform: translateX(-50%); white-space: nowrap; padding: 3px 11px; background: var(--glass); border-radius: 6px; font-weight: 700; }
+#stamina { position: absolute; left: calc(50% + 62px); top: 45%; width: 52px; height: 52px; fill: none; stroke-width: 6; transform: rotate(-90deg); }
+#stamina .under { stroke: #000a; stroke-width: 9; } #stam { stroke: #9be36b; stroke-dasharray: 100 100; } #stamina.tired #stam { stroke: var(--red); }
+#say { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); width: max-content; max-width: min(660px, 100vw - 2 * min(330px, 30vw) - 84px); padding: 10px 20px; background: var(--glass); border-radius: 8px; font-size: 20px; line-height: 1.4; text-align: center; opacity: 0; transition: opacity .3s; text-wrap: balance; }
+#say.on { opacity: 1; }
+#hud.cinema .here, #hud.cinema .mini, #hud.cinema .hint, #hud.cinema #stamina { display: none; }
+.hint { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 3px 12px; background: var(--glass); border-radius: 6px; font-size: 16px; white-space: nowrap; } .hint:empty { display: none; }
+.beast { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 18px 6px 12px; background: #3a0f0aeb; border: 2px solid var(--red); border-radius: 8px; font-weight: 700; } .beast svg { width: 28px; height: 28px; fill: var(--red); }
+#titlecard { position: fixed; left: 0; right: 0; top: 17%; text-align: center; font: 400 74px/1 "Pirata One", serif; color: var(--ink); text-shadow: 0 2px 3px #000d, 0 0 26px #000b; opacity: 0; pointer-events: none; }
+#titlecard.on { animation: card 3s ease-in-out; } @keyframes card { 0%, 100% { opacity: 0; } 18%, 72% { opacity: 1; } }
+#labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; } #labels span { position: absolute; left: 0; top: 0; min-width: 34px; padding: 1px 8px; text-align: center; font-weight: 700; background: var(--glass); border: 2px solid var(--rim); border-radius: 6px; } #labels span.lit { border-color: var(--gold); }
+
+/* ---------- menus ---------- */
+.screen { position: fixed; inset: 0; display: grid; align-items: end; padding: 0 0 7vh 6vw; background: linear-gradient(75deg, rgb(18 15 11 / .86), rgb(18 15 11 / .45) 42%, transparent 68%); overflow: auto; }
+.titlebox { max-width: 610px; } h1 { font: 400 clamp(64px, 9vw, 128px)/.88 "Pirata One", serif; margin-bottom: 20px; text-wrap: balance; }
+.lead { font-size: 21px; max-width: 32em; } .small { font-size: 16px; color: var(--soft); margin-top: 20px; } #loading { min-height: 1.5em; margin: 14px 0 6px; color: var(--gold); }
+a { color: var(--glow); } .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .col { display: grid; gap: 10px; }
+button { font: inherit; font-weight: 700; min-height: 46px; padding: 8px 20px; color: var(--ink); background: #2a221a; border: 2px solid var(--rim); border-radius: 8px; cursor: pointer; } button:hover { background: #40342a; }
+button.big { background: var(--glow); color: #0c1a17; border-color: var(--glow); } button.big:hover { background: #8cf0dd; } button:disabled { background: #40382e; border-color: #7d6d5a; color: #d8cbb8; cursor: default; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+dialog { width: min(440px, 92vw); max-height: 92vh; overflow: auto; padding: 26px 30px 30px; color: var(--ink); background: #1b1610; border: 2px solid var(--rim); border-radius: 12px; } dialog::backdrop { background: rgb(8 6 4 / .62); }
+dialog h2 { font: 400 42px/1.1 "Pirata One", serif; margin-bottom: 14px; } dialog h2:focus { outline: none; }
+dialog h3 { font-size: 19px; margin: 16px 0 6px; } dialog p { margin: 0 0 10px; max-width: 62ch; } dialog ul:not(.key) { padding-left: 1.2em; margin-bottom: 10px; } dialog.wide { width: min(1120px, 94vw); } dialog > button.big { margin-top: 18px; }
+.cols { display: grid; grid-template-columns: 1fr 1.1fr; gap: 0 40px; } .cols section h3:first-child { margin-top: 0; }
+table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid #4a3d30; font-weight: 400; vertical-align: top; } thead th { color: var(--soft); }
+.opts { display: grid; grid-template-columns: 1fr auto; gap: 14px 24px; align-items: center; } select, input[type=range] { font: inherit; min-height: 32px; width: 160px; } select { padding: 4px 8px; color: var(--ink); background: #2a221a; border: 2px solid var(--rim); border-radius: 6px; } input { accent-color: var(--glow); } input[type=checkbox] { width: 24px; height: 24px; justify-self: end; }
+.mapwrap { display: grid; grid-template-columns: minmax(0, 1.5fr) 1fr; gap: 26px; } #bigmap { width: 100%; max-height: 72vh; object-fit: contain; background: #241d15; border-radius: 10px; } .mapwrap h3:first-child { margin-top: 0; } #maptext { max-height: 32vh; overflow: auto; } #maptext p { margin: 0 0 6px; }
+@media (max-width: 900px) { .cols, .mapwrap { grid-template-columns: 1fr; } .here { width: 250px; } .mini canvas { width: 150px; height: 150px; } }
+@media (prefers-reduced-motion: reduce) { #mark.locked svg { animation: none; } #say { transition: none; } }
+@media (forced-colors: active) { .here, .quiver, #say, .hint, #mark p, .mini span { border: 1px solid CanvasText; } }

@@ -4,6 +4,7 @@ An accessible, responsive browser version of Gregory Yob's 1973 cave game, built
 
 - [Production url](https://chaoaj.github.io/hunt-the-wumpus-2d/)
 - [Dev url](https://chaoaj.github.io/hunt-the-wumpus-2d/index-dev.html)
+- 3D version, built with Three.js: see [3d/README.md](3d/README.md)
 
 ## How to play
 
