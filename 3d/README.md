@@ -41,6 +41,7 @@ A miss still wakes him 3 times in 4.
 | Aim | Hold the right button | F on and off |
 | Lock on, next target | Q, mouse wheel, or a flick of the mouse | Q |
 | Draw and shoot | Hold the left button, let go | Hold E, let go |
+| Put the arrow away without shooting | X | Same |
 | Follow a trail to the next cave | 1, 2 or 3 | Same |
 | Map, repeat senses, help | M, R, H | Same |
 | Time of day, mute, pause | T, V, P or Esc | Same |

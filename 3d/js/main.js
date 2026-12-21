@@ -141,7 +141,7 @@ let burst = null;                    // bats fleeing a cave after a hit: { at, t
 function connect() {
   Object.assign(archery.events, {
     canDraw: () => { if (rules.arrows > 0) return true; hud.say('Your quiver is empty.'); return false; },
-    draw: () => sound.draw(), lock: () => sound.lock(), nothing: () => hud.say('Nothing to lock on to in that direction.', 2),
+    draw: () => sound.draw(), away: () => hud.say('You put the arrow away.', 2), lock: () => sound.lock(), nothing: () => hud.say('Nothing to lock on to in that direction.', 2),
     shot: p => { rules.arrows--; hero.setQuiver(rules.arrows); hud.vitals(); sound.shoot(p); },
     picked: () => { rules.arrows++; hero.setQuiver(rules.arrows); hud.vitals(); sound.pick(); hud.say(`Arrow recovered. You have ${rules.arrows}.`, 2.5); },
     landed: (r, p) => {
@@ -284,7 +284,7 @@ function walkTrail(k) {
   player.route = { pts, i, face: CAVES[j].yaw + Math.PI, done: ok => { if (ok) player.settleYaw = CAVES[j].yaw + Math.PI; hud.say(ok ? `You are outside cave ${goal}.` : 'Something is in the way.', 3); } };
 }
 function hints() {
-  const flat = player.aiming ? (archery.lock ? 'Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw, let go to shoot. <kbd>Q</kbd> next target' : '<kbd>Q</kbd> locks on. Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw')
+  const flat = player.aiming ? (archery.lock ? 'Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw. <kbd>Q</kbd> next target. <kbd>X</kbd> put away' : '<kbd>Q</kbd> locks on. Hold <kbd>left button</kbd> or <kbd>E</kbd> to draw. <kbd>X</kbd> put away')
     : !input.locked && !input.noLock && (input.ever || tip < 25) ? 'Click the view to steer with the mouse' : tip < 9 ? '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk. <kbd>Shift</kbd> run. <kbd>Space</kbd> jump, hold to glide' : tip < 22 ? 'Hold <kbd>right button</kbd> to aim. <kbd>Q</kbd> locks on to a cave' : tip < 32 ? '<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> follow a trail. <kbd>H</kbd> all controls' : '';
   hud.hint(flat);
 }

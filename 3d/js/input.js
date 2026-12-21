@@ -1,7 +1,7 @@
 // Keyboard and mouse. The game asks "is sprint held?" or "was jump just pressed?" and never sees raw events.
 const KEYS = {
   KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right', ArrowUp: 'lookUp', ArrowDown: 'lookDown', ArrowLeft: 'lookLeft', ArrowRight: 'lookRight',
-  ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyF: 'aim', KeyQ: 'lock', KeyE: 'shoot', Enter: 'shoot',
+  ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyF: 'aim', KeyX: 'cancel', KeyQ: 'lock', KeyE: 'shoot', Enter: 'shoot',
   Digit1: 'trail1', Digit2: 'trail2', Digit3: 'trail3', KeyM: 'map', KeyR: 'repeat', KeyT: 'time', KeyH: 'help', KeyP: 'pause', Escape: 'pause', KeyN: 'new', KeyV: 'mute',
 };
 export class Input {

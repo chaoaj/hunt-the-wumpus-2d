@@ -55,6 +55,12 @@ export class Archery {
 
   update(dt, input, canShoot) {
     const p = this.player; this.home = caveInside(p.pos.x, p.pos.y + 1.4, p.pos.z, 14);
+    // ---- putting the arrow away ----
+    // Forget any held buttons too, or the bow would come straight back up.
+    if (input.hit('cancel') && p.aiming) {
+      for (const k of ['shoot', 'aimHold']) { input.held.delete(k); input.pressed.delete(k); input.released.delete(k); }
+      this.release(); this.on = false; p.aiming = false; this.dots.visible = false; this.events.away?.(); return;
+    }
     // ---- raising the bow ----
     if (input.hit('aim')) this.on = !this.on;
     if (input.hit('lock')) { this.on = true; const t = this.cycle(); if (t) this.events.lock?.(t); else this.events.nothing?.(); }
@@ -86,7 +92,8 @@ export class Archery {
     if (input.hit('shoot') && canShoot) { if (this.events.canDraw()) { this.drawing = true; this.draw = 0; this.events.draw?.(); } }
     if (this.drawing) {
       this.draw = Math.min(1, this.draw + dt / 0.6);
-      if (input.up('shoot') || !input.is('shoot')) { if (this.draw > 0.22) this.shoot(); this.drawing = false; this.draw = 0; }
+      if (input.up('shoot')) { if (this.draw > 0.22) this.shoot(); this.drawing = false; this.draw = 0; }
+      else if (!input.is('shoot')) { this.drawing = false; this.draw = 0; }      // the game was paused mid-draw: keep the arrow
     }
     this.preview();
   }
