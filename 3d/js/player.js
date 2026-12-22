@@ -7,6 +7,9 @@ import { cragAt, cragNormal } from './cavesdf.js';
 const R = 0.42, WALK = 5.4, SPRINT = 9.6, AIMWALK = 2.6, GRAVITY = 15, JUMP = 6.2;
 const v = new THREE.Vector3(), want = new THREE.Vector3(), pivot = new THREE.Vector3(), back = new THREE.Vector3(), side = new THREE.Vector3();
 
+// A tall phone screen needs a taller view, or you could hardly see to the sides.
+export const widen = (fov, aspect) => aspect > 1.2 ? fov : 2 * Math.atan(Math.tan(fov * Math.PI / 360) * Math.min(1.5, 1.2 / aspect)) * 180 / Math.PI;
+
 export class Player {
   constructor(camera) {
     this.camera = camera; this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3(); this.reset(0, 0, 0);
@@ -27,6 +30,7 @@ export class Player {
 
   move(dt, input) {
     let ix = (input.is('right') ? 1 : 0) - (input.is('left') ? 1 : 0), iz = (input.is('up') ? 1 : 0) - (input.is('down') ? 1 : 0);
+    if (input.mx || input.my) { ix = input.mx; iz = input.my; }
     const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
     want.set(fx * iz - fz * ix, 0, fz * iz + fx * ix); if (want.lengthSq() > 1) want.normalize();
     if (ix || iz || input.hit('jump')) this.route = null;
@@ -34,7 +38,9 @@ export class Player {
     if (this.route) auto = this.follow(want, dt);
 
     const moving = want.lengthSq() > 0.01;
-    let sprint = input.is('sprint') && moving && !this.aiming && !this.tired;
+    // On touch there is no spare finger for running, so auto-walk runs while there is breath for it.
+    if (auto && input.touch) this.jog = this.stamina > (this.jog ? 0.3 : 0.85);
+    let sprint = (input.is('sprint') || (auto && input.touch && this.jog)) && moving && !this.aiming && !this.tired;
     let top = this.aiming ? AIMWALK : sprint ? SPRINT : WALK;
     if (auto && !this.aiming) top = sprint ? SPRINT : 6.4;
     const wet = clamp((WATER - this.pos.y) / 1.2); top *= 1 - wet * 0.55;
@@ -96,7 +102,7 @@ export class Player {
     const a = this.aim = damp(this.aim, this.aiming ? 1 : 0, 11, dt), c = this.camera;
     const cp = Math.cos(this.camPitch); back.set(-Math.sin(this.camYaw) * cp, -Math.sin(this.camPitch), -Math.cos(this.camYaw) * cp); side.set(-Math.cos(this.camYaw), 0, Math.sin(this.camYaw));
     this.py = this.py === undefined || Math.abs(this.py - this.pos.y) > 3 ? this.pos.y : damp(this.py, this.pos.y, 14, dt);
-    pivot.set(this.pos.x, this.py + lerp(1.62, 1.6, a), this.pos.z).addScaledVector(side, lerp(0.12, 0.95, a));
+    pivot.set(this.pos.x, this.py + lerp(1.62, 1.6, a), this.pos.z).addScaledVector(side, lerp(0.12, 0.95 * Math.min(1, 0.22 + c.aspect * 0.6), a));
     const far = lerp(5.2 + this.runBlend() * 0.6, 3.05, a); let hit = far;
     for (let t = 0.3; t <= far; t += 0.22) { v.copy(pivot).addScaledVector(back, t); if (cragAt(v.x, v.y, v.z) < 0.3 || v.y < heightAt(v.x, v.z) + 0.28) { hit = Math.max(0.35, t - 0.22); break; } }
     this.dist = hit < this.dist ? damp(this.dist, hit, 30, dt) : damp(this.dist, hit, 5, dt);
@@ -104,7 +110,7 @@ export class Player {
     c.rotation.set(this.camPitch, this.camYaw + Math.PI, 0, 'YXZ');
     this.shake = Math.max(0, this.shake - dt * 1.4);
     if (this.shake > 0 && !this.calm) { const s = this.shake * this.shake * 0.16, t = performance.now() / 1000; c.position.x += Math.sin(t * 71) * s; c.position.y += Math.sin(t * 83 + 1) * s; c.rotation.z = Math.sin(t * 59) * s * 0.15; }
-    this.fov = damp(this.fov, lerp(this.calm ? 58 : 58 + this.runBlend() * 7, 37, a), 9, dt); if (Math.abs(c.fov - this.fov) > 0.01) { c.fov = this.fov; c.updateProjectionMatrix(); }
+    this.fov = damp(this.fov, lerp(this.calm ? 58 : 58 + this.runBlend() * 7, 37, a), 9, dt); const fov = widen(this.fov, c.aspect); if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
     c.updateMatrixWorld();
   }
   runBlend() { return this.rb = damp(this.rb || 0, smooth(6, 9.4, this.speed) * (this.aiming ? 0 : 1), 5, 1 / 60); }

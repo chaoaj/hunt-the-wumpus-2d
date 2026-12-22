@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { arrowMesh } from './actors.js';
 import { clamp, dampAngle, damp, wrapAngle } from './util.js';
-import { CAVES, heightAt, solidsNear, WATER, toLocal } from './world.js';
+import { CAVES, EDGE, heightAt, solidsNear, WATER, toLocal } from './world.js';
 import { cragAt, caveInside, mouthPoint, hollow } from './cavesdf.js';
 
 export const SPEED = 64, DROP = 9.5, RANGE = 120;
@@ -120,7 +120,8 @@ export class Archery {
   }
   step(p, v, h, imagine = false) {
     v.y -= DROP * h; p.addScaledVector(v, h);
-    if (this.beast) { const q = this.beast; let dx = p.x - q.pos.x, dy = p.y - q.pos.y, dz = p.z - q.pos.z; if (imagine && q.vel) { const t = q.pos.distanceTo(this.bow(tmp)) / SPEED; dx -= q.vel.x * t; dz -= q.vel.z * t; } if (dx * dx + dy * dy + dz * dz < 2.35 * 2.35) return { hit: 'beast' }; }
+    if (this.beast) { const q = this.beast;                      // he is tall, so test against an upright capsule
+      let dx = p.x - q.pos.x, dy = Math.max(0, Math.abs(p.y - q.pos.y) - 1.5), dz = p.z - q.pos.z; if (imagine && q.vel) { const t = q.pos.distanceTo(this.bow(tmp)) / SPEED; dx -= q.vel.x * t; dz -= q.vel.z * t; } if (dx * dx + dy * dy + dz * dz < 1.7 * 1.7) return { hit: 'beast' }; }
     const i = caveInside(p.x, p.y, p.z, 9); if (i >= 0 && i !== this.home) {     // home: the cave the archer is standing in
       const c = CAVES[i], [lx, lz] = toLocal(c, p.x, p.z); if (hollow(lx, p.y - c.y, lz, c.variant) < -0.15) return { hit: 'cave', i }; }
     if (cragAt(p.x, p.y, p.z) < 0) return { hit: 'rock' };
@@ -146,6 +147,7 @@ export class Archery {
       f.mesh.position.copy(f.p); f.mesh.quaternion.setFromUnitVectors(Z, n.copy(f.v).normalize()); f.tail.scale.set(1, 1, Math.min(4.5, f.age * 40));
       if (!r && f.age > 6) r = { hit: 'water' };
       if (!r) continue;
+      if (Math.hypot(f.p.x, f.p.z) > EDGE + 2.5) r = { hit: 'away' };                  // out in the mountains, where nobody can fetch it
       this.flying.splice(this.flying.indexOf(f), 1); f.mesh.remove(f.tail);
       if (r.hit === 'ground' || r.hit === 'rock' || r.hit === 'tree') { f.mesh.position.addScaledVector(n, -0.55); this.stuck.push({ mesh: f.mesh, p: f.p.clone(), t: 0 }); } else { this.scene.remove(f.mesh); }
       this.events.landed(r, f.p);

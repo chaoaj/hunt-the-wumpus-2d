@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#120f0b">
+  <!-- Added to a phone's home screen, the game opens full screen. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Wumpus 3D">
   <title>Hunt the Wumpus 3D</title>
   <meta name="description" content="An open-valley 3D version of the 1973 game Hunt the Wumpus, built with Three.js. Walk to twenty caves, lock on to a cave mouth and shoot what hides inside.">
   <link rel="stylesheet" href="style.css">
@@ -15,6 +21,9 @@
 <div id="live" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <div id="hud" hidden>
+  <!-- Touch: drag here to walk (left) and look (everywhere else). Only used after a touch. -->
+  <div id="touch" aria-hidden="true"></div>
+  <div id="stick" aria-hidden="true"><div id="nub"></div></div>
   <div class="vitals">
     <div id="hearts" role="img" aria-label="3 of 3 hearts"></div>
     <div class="quiver"><span id="quiver" aria-hidden="true"></span><span><b id="arrows">5</b> <span id="arrowword">arrows</span></span></div>
@@ -26,7 +35,7 @@
     <ul id="trails" aria-label="Trails you can follow"></ul>
   </section>
 
-  <div class="mini"><canvas id="mini" width="420" height="420" role="img" aria-label="Small map"></canvas><span><kbd>M</kbd> Map</span></div>
+  <div class="mini"><canvas id="mini" width="420" height="420" role="img" aria-label="Small map"></canvas><span><kbd>M</kbd> Map</span><button id="mapbtn" class="ontouch" aria-label="Open the map"></button></div>
 
   <div id="beast" class="beast" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path id="beastdir" d="M12 2l6 11h-4v8h-4v-8H6z"/></svg><span id="beasttext"></span></div>
 
@@ -37,6 +46,14 @@
   <div id="mark" hidden><svg viewBox="-50 -50 100 100" aria-hidden="true"><path class="under" d="M-40-22V-40H-22M22-40H40V-22M40 22V40H22M-22 40H-40V22"/><path d="M-40-22V-40H-22M22-40H40V-22M40 22V40H22M-22 40H-40V22"/></svg><p id="marktext"></p></div>
 
   <svg id="stamina" viewBox="-24 -24 48 48" role="img" aria-label="Stamina" hidden><circle class="under" r="16"/><circle id="stam" r="16" pathLength="100"/></svg>
+
+  <button id="pausebtn" class="ontouch round" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div class="pad ontouch" role="group" aria-label="Actions">
+    <button id="lockbtn" class="round" data-key="lock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.5"/></svg><span id="lockword">Lock on</span></button>
+    <button id="jumpbtn" class="round" data-key="jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11.5L12 5l6.5 6.5"/></svg><span>Jump</span></button>
+    <button id="awaybtn" class="round" data-key="cancel" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg><span>Put away</span></button>
+    <button id="shootbtn" class="round shoot" data-key="shoot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20L20 4M13 4h7v7M4 15v5h5"/></svg><span>Shoot</span></button>
+  </div>
 
   <p id="say" aria-hidden="true"></p>
   <p id="hint" class="hint"></p>
@@ -50,13 +67,13 @@
     <h1>Hunt the Wumpus</h1>
     <p class="lead">Twenty caves. One sleeping wumpus. Five arrows. Walk the valley, read the signs, and put an arrow through the right cave mouth.</p>
     <p id="loading" role="status">Growing the valley…</p>
-    <div class="row"><button id="start" class="big" disabled>Start the hunt</button><button data-open="help">How to play</button><button data-open="options">Options</button></div>
-    <p class="small">Made for a desktop or laptop with a mouse and keyboard. You can also play with the keyboard alone. For touch or a screen reader, the <a href="../index.html">2D version</a> has the same rules.</p>
+    <div class="row"><button id="start" class="big" disabled>Start the hunt</button><button data-open="help">How to play</button><button data-open="options">Options</button><button data-full hidden>Full screen</button></div>
+    <p class="small">Play with a mouse and keyboard, the keyboard alone, a game controller, or touch. On a phone, turning it sideways gives you the widest view. For a screen reader, the <a href="../index.html">2D version</a> has the same rules.</p>
   </div>
 </main>
 
 <dialog id="pause" aria-labelledby="pauseh"><h2 id="pauseh">Paused</h2>
-  <div class="col"><button data-close class="big">Back to the valley</button><button data-open="map">Map</button><button data-open="help">How to play</button><button data-open="options">Options</button><button id="restart">New hunt</button></div>
+  <div class="col"><button data-close class="big">Back to the valley</button><button data-open="map">Map</button><button data-open="help">How to play</button><button data-open="options">Options</button><button data-full hidden>Full screen on or off</button><button id="restart">New hunt</button></div>
 </dialog>
 
 <dialog id="map" class="wide" aria-labelledby="maph"><h2 id="maph" tabindex="-1" autofocus>Map of the valley</h2>
@@ -81,7 +98,33 @@
       <p>Walk into the wumpus and he eats you. Walk into a pit and you fall. Bats carry you to a random cave. Arrows that miss a cave can be picked up again.</p>
     </section>
     <section>
-      <h3>Controls</h3>
+      <h3>Touch controls</h3>
+      <ul>
+        <li><b>Walk:</b> put your left thumb down on the left side and push. Push further to run.</li>
+        <li><b>Look:</b> drag anywhere on the right.</li>
+        <li><b>Follow a trail:</b> tap a trail button, such as "To 12". You run there by yourself.</li>
+        <li><b>Lock on:</b> tap it to aim at the nearest cave or the wumpus. Tap again for the next target.</li>
+        <li><b>Shoot:</b> tap to draw and shoot. Or hold to draw, drag to aim, and let go.</li>
+        <li><b>Put away:</b> lowers the bow and keeps the arrow.</li>
+        <li><b>Jump:</b> tap to jump. Hold it in the air to glide.</li>
+        <li><b>Map:</b> tap the small map.</li>
+      </ul>
+      <h3>Controller</h3>
+      <p>For an Xbox controller, a Logitech F310 or similar. Press any button to wake it.</p>
+      <table><thead><tr><th scope="col">Action</th><th scope="col">Button</th></tr></thead><tbody>
+        <tr><th scope="row">Walk, look</th><td>Left stick, right stick</td></tr>
+        <tr><th scope="row">Run</th><td>Hold <kbd>B</kbd>, or click the left stick</td></tr>
+        <tr><th scope="row">Jump, then glide</th><td><kbd>A</kbd>, then hold it</td></tr>
+        <tr><th scope="row">Aim and lock on</th><td>Hold <kbd>LT</kbd></td></tr>
+        <tr><th scope="row">Draw and shoot</th><td>Hold <kbd>RT</kbd>, let go</td></tr>
+        <tr><th scope="row">Next target</th><td><kbd>RB</kbd>, or flick the right stick</td></tr>
+        <tr><th scope="row">Aim without locking</th><td>Hold <kbd>LB</kbd></td></tr>
+        <tr><th scope="row">Put the arrow away</th><td><kbd>X</kbd></td></tr>
+        <tr><th scope="row">Follow a trail</th><td>D-pad left, up or right</td></tr>
+        <tr><th scope="row">Change time of day</th><td>D-pad down</td></tr>
+        <tr><th scope="row">Map, repeat senses, pause</th><td><kbd>Y</kbd>, click the right stick, <kbd>Start</kbd></td></tr>
+      </tbody></table>
+      <h3>Keyboard and mouse</h3>
       <table><thead><tr><th scope="col">Action</th><th scope="col">Mouse and keyboard</th><th scope="col">Keyboard only</th></tr></thead><tbody>
         <tr><th scope="row">Walk</th><td><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></td><td>Same</td></tr>
         <tr><th scope="row">Look</th><td>Mouse</td><td>Arrow keys</td></tr>

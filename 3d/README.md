@@ -2,7 +2,7 @@
 
 An open-valley 3D version of [Hunt the Wumpus](../README.md), built with [Three.js](https://threejs.org/) r188 and WebGL 2. The twenty caves from the 2D map are now rocky crags you walk between. Work out where the wumpus is, stand outside his cave and shoot an arrow in through the mouth.
 
-It is made for a desktop or laptop with a mouse and keyboard.
+It runs on a desktop or laptop with a mouse and keyboard or a game controller, and on phones and tablets with touch.
 
 ## Running it
 
@@ -30,6 +30,8 @@ They match the 2D game: 20 caves with 3 trails each, 1 wumpus, 2 caves of super 
 
 A miss still wakes him 3 times in 4.
 
+The wumpus is a giant sasquatch here, about five metres tall. He ducks to get through a cave mouth.
+
 ## Controls
 
 | Action | Mouse and keyboard | Keyboard only |
@@ -46,6 +48,57 @@ A miss still wakes him 3 times in 4.
 | Map, repeat senses, help | M, R, H | Same |
 | Time of day, mute, pause | T, V, P or Esc | Same |
 
+## Controller
+
+Works with Xbox controllers, the Logitech F310 and others that browsers treat as a standard gamepad. Press any button to wake it.
+
+| Action | Button |
+| --- | --- |
+| Walk, look | Left stick, right stick |
+| Run | Hold B, or click the left stick |
+| Jump, then glide | A, then hold it |
+| Aim and lock on | Hold LT |
+| Draw and shoot | Hold RT, let go |
+| Next target | RB, or flick the right stick |
+| Aim without locking | Hold LB |
+| Put the arrow away | X |
+| Follow a trail | D-pad left, up or right |
+| Time of day | D-pad down |
+| Map, repeat senses, pause | Y, click the right stick, Start |
+
+In menus, the d-pad moves, A presses and B goes back.
+
+**Logitech F310:** the switch on the back picks X or D mode. If the game doesn't react in one mode, unplug the controller, flip the switch and plug it in again. If the d-pad walks instead of the left stick, press the Mode button so its light goes off.
+
+## Touch
+
+The touch controls appear after the first touch, and go away again if you use a mouse.
+
+| Action | Touch |
+| --- | --- |
+| Walk, run | Left thumb on the left side. Push past the ring to run |
+| Look | Drag anywhere else |
+| Follow a trail | Tap a trail button, such as "To 12" |
+| Lock on, next target | Tap **Lock on**, then **Next** |
+| Shoot | Tap to draw and shoot, or hold, drag to aim, and let go |
+| Put the arrow away | Tap **Put away** |
+| Jump, then glide | Tap **Jump**, hold it in the air |
+| Map, pause | Tap the small map or the pause button |
+
+To try it on a phone before you publish, run the server above and open `http://YOUR-COMPUTER-IP:8000/3d/` on the phone. Both need to be on the same Wi-Fi.
+
+On an iPhone, add the page to the home screen to play full screen. Phones start with lighter graphics: less grass, smaller textures and shadows drawn every other frame. **Options** can raise them.
+
+## How walking works
+
+`js/gait.js` moves the feet first and works out the legs from them.
+
+1. `stride()` picks the step length for the current speed, and how long each foot stays down: over half the time in a walk, about a fifth in a sprint.
+2. `step()` places a foot. While planted it moves back at exactly the ranger's speed, so it doesn't skate. Then it peels off at the heel and swings forward.
+3. `reachLeg()` finds the hip and knee angles that put the ankle there, using the law of cosines. This is inverse kinematics.
+
+The body, arms and head follow the same beat. The wumpus uses the same code at 2.6 times the size.
+
 ## How targeting works
 
 1. `scan()` in `js/aim.js` lists every cave mouth in front of you, and the wumpus if he is out.
@@ -53,9 +106,18 @@ A miss still wakes him 3 times in 4.
 3. `solveArc()` finds the angle that lands an arrow on the target, from the projectile equation. A running wumpus is led by the arrow's travel time.
 4. `trace()` flies an imaginary arrow along that arc. If it reaches the target, the bracket is solid and says "Clear shot". If a tree, rock or hill is in the way, the bracket is broken and says "No clear shot".
 
+## How the surfaces work
+
+1. `makeTextures()` in `js/textures.js` paints nine repeating textures with a shader when the game starts. Each pixel stores a height, a tilt (a normal map) and a tone.
+2. `tri()` in `js/materials.js` lays a texture on any shape without UV coordinates. It reads the texture from the front, side and top, and blends by which way the surface faces. This is triplanar mapping.
+3. The tilt bends the surface normal, so light picks out cracks, pebbles and threads that aren't in the mesh.
+4. On the trails, the shader also slides the dirt texture by its own height as you look across it, so pebbles seem to stand up. This is parallax mapping.
+5. `js/post.js` darkens corners and places where things touch, using the depth of nearby pixels. This is ambient occlusion. **Low** graphics turns it off.
+
 ## Accessibility
 
 - The whole game can be played from the keyboard. Keys 1, 2 and 3 walk a trail for you.
+- On touch, nothing needs a drag or a long hold: trail buttons walk for you, **Lock on** aims, and a tap shoots. Buttons are at least 44 pixels. The game works upright and sideways.
 - Every message is written on screen and announced from a live region (`role="status"`). The map has a text version beside it.
 - Warnings, target states and map marks use words and shapes as well as colour. Text meets WCAG AA contrast.
 - **Options** has reduced motion, always-on cave numbers, look speed and volume. Reduced motion is on from the start if your system asks for it.
@@ -70,9 +132,12 @@ A miss still wakes him 3 times in 4.
 | `js/cavesdf.js` | The cave shape as a signed distance function. It builds the mesh and handles collisions |
 | `js/land.js` | Ground, lake, grass, trees, rocks and caves |
 | `js/materials.js` | Shared cel shading, haze and cloud shadows |
-| `js/sky.js`, `js/post.js` | Sky and time of day. Glow, light shafts and colour |
+| `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood and sand textures, painted by the graphics card at start-up |
+| `js/sky.js`, `js/post.js` | Sky and time of day. Contact shading, glow, light shafts and colour |
 | `js/actors.js` | The ranger, the wumpus, the bats and dust |
+| `js/gait.js` | How legs walk and run |
 | `js/player.js`, `js/input.js` | Movement, camera, keyboard and mouse |
+| `js/touch.js`, `js/pad.js` | Touch controls, game controllers |
 | `js/aim.js` | Targeting and arrows |
 | `js/hud.js`, `js/audio.js` | Screen display and maps. Sound, made with Web Audio |
 | `js/main.js` | The frame loop and the story: entering caves, winning and losing |

@@ -32,8 +32,8 @@ export function cragSDF(x, y, z, v) {
 
 // ---------- MESHING ----------
 // Naive surface nets: put one vertex in every grid cell the surface crosses, then join them up.
-export function buildCrag(v) {
-  const s = 0.46, x0 = -16.5, y0 = -1.4, z0 = -15.5, nx = 73, ny = 38, nz = 70;
+export function buildCrag(v, s = 0.46) {      // s: grid spacing in metres; phones use a coarser one
+  const x0 = -16.5, y0 = -1.4, z0 = -15.5, nx = Math.ceil(33.1 / s) + 1, ny = Math.ceil(17 / s) + 1, nz = Math.ceil(31.7 / s) + 1;
   const f = new Float32Array(nx * ny * nz), id = (i, j, k) => (k * ny + j) * nx + i;
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
     f[id(i, j, k)] = cragSDF(x0 + i * s, y0 + j * s, z0 + k * s, v);

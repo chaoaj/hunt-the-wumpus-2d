@@ -7,7 +7,8 @@ const KEYS = {
 export class Input {
   constructor(canvas) {
     this.canvas = canvas; this.held = new Set(); this.pressed = new Set(); this.released = new Set();
-    this.dx = this.dy = this.wheel = 0; this.active = false; this.drag = false; this.locked = false; this.onUnlock = null;
+    this.dx = this.dy = this.wheel = 0; this.mx = this.my = 0; this.touch = this.pad = false; this.active = false;      // mx, my: the touch stick, -1 to 1
+    this.drag = false; this.locked = false; this.onUnlock = null;
     addEventListener('keydown', e => {
       if (!this.active || e.ctrlKey || e.metaKey || e.altKey) return;
       const k = KEYS[e.code]; if (!k || e.target.closest?.('button,input,select,a,summary,dialog')) return;
@@ -37,10 +38,10 @@ export class Input {
   }
   // Capture the mouse. Browsers may refuse for a second after Esc, and some embedded pages always refuse.
   // If a click has never managed it, the mouse steers whenever it is over the game instead.
-  grab(clicked = false) { this.clicked = clicked; try { this.canvas.requestPointerLock()?.catch?.(() => this.refused()); } catch { this.refused(); } }
+  grab(clicked = false) { if (this.touch || this.pad) return; this.clicked = clicked; try { this.canvas.requestPointerLock()?.catch?.(() => this.refused()); } catch { this.refused(); } }
   refused() { if (this.clicked && !this.ever) this.noLock = true; }
   release() { if (this.locked) document.exitPointerLock(); }
-  clear() { this.held.clear(); this.pressed.clear(); this.released.clear(); this.dx = this.dy = this.wheel = 0; }
+  clear() { this.mx = this.my = 0; this.held.clear(); this.pressed.clear(); this.released.clear(); this.dx = this.dy = this.wheel = 0; }
   is(k) { return this.held.has(k); }
   hit(k) { return this.pressed.has(k); }
   up(k) { return this.released.has(k); }

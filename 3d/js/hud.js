@@ -39,12 +39,12 @@ export class Hud {
   }
   // near: the cave you are beside. inside: whether you are in it.
   place(near, inside) {
-    const r = this.rules, key = [near, inside, r.arrows, r.roaming?.from, [...r.senses].join('|'), r.visited.size, r.known.size, r.perm.join()].join(); if (key === this.placeKey) return; this.placeKey = key;
+    const r = this.rules, key = [this.touch, this.pad, near, inside, r.arrows, r.roaming?.from, [...r.senses].join('|'), r.visited.size, r.known.size, r.perm.join()].join(); if (key === this.placeKey) return; this.placeKey = key;
     if (near < 0) { $('place').textContent = 'The open valley'; $('senses').innerHTML = '<li>Follow a trail or a signpost to a cave.</li>'; $('trails').innerHTML = ''; return; }
     const seen = r.senses.get(near), k = r.known.get(near); $('place').textContent = `${inside ? 'In cave' : 'By cave'} ${r.label(near)}`;
     $('senses').innerHTML = k === 'bat' ? `<li>${ICON.bat}<span>Super bats live here.</span></li>` : k === 'pit' ? `<li>${ICON.pit}<span>There is a bottomless pit in here.</span></li>`
       : r.visited.has(near) && seen ? (seen.length ? seen.map(s => `<li>${ICON[s]}<span>${WARN[s]}</span></li>`).join('') : '<li>All is quiet one trail away.</li>') : k === 'clear' ? '<li>Your arrow found nothing here.</li>' : '<li>Not explored. Step inside to sense what is nearby.</li>';
-    $('trails').innerHTML = ADJ[near].map((n, i) => `<li><kbd>${i + 1}</kbd> to cave ${r.label(n)}</li>`).join('');
+    $('trails').innerHTML = ADJ[near].map((n, i) => this.touch ? `<li><button data-trail="trail${i + 1}" aria-label="Walk the trail to cave ${r.label(n)}">To ${r.label(n)}</button></li>` : `<li><kbd>${this.pad ? '←↑→'[i] : i + 1}</kbd> to cave ${r.label(n)}</li>`).join('');
   }
   sensesText(i) {
     const s = this.rules.sensesAt(i); return [`You are in cave ${this.rules.label(i)}.`, ...(s.length ? s.map(k => WARN[k]) : ['All is quiet.']), `Trails lead to caves ${list(ADJ[i].map(n => this.rules.label(n)))}.`];
@@ -56,10 +56,10 @@ export class Hud {
     if (on) { $('power').style.strokeDasharray = `${archery.draw * 100} 100`; $('ring').setAttribute('r', 26 - archery.draw * 10); }
     if (!on || !t) { mark.hidden = true; this.markFor = null; return; }
     const p = this.project(t.pos, camera); mark.hidden = !p.on; if (!p.on) return;
-    const dist = Math.round(Math.hypot(t.pos.x - player.pos.x, t.pos.z - player.pos.z)), px = (t.kind === 'cave' ? 6.4 : 5.4) / (2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.distanceTo(t.pos)) * innerHeight;
-    mark.style.transform = `translate(${p.x}px,${p.y}px)`; mark.style.setProperty('--s', `${Math.max(54, Math.min(420, px))}px`);
-    const on2 = archery.onTarget(), clear = archery.verdict === 'clear', locked = archery.lock === t; mark.className = `${!on2 ? '' : clear ? 'clear' : 'blocked'}${locked ? ' locked' : ''}`;
-    const who = t.kind === 'cave' ? `Cave ${this.rules.label(t.i)}` : 'The wumpus', state = !on2 ? 'Q locks on' : clear ? 'Clear shot' : archery.verdict === 'far' ? 'Too far' : 'No clear shot', text = `${who}, ${dist} m. ${state}${locked ? ', locked on' : ''}`;
+    const dist = Math.round(Math.hypot(t.pos.x - player.pos.x, t.pos.z - player.pos.z)), px = (t.kind === 'cave' ? 6.4 : 6.2) / (2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.distanceTo(t.pos)) * innerHeight;
+    mark.style.transform = `translate(${p.x}px,${p.y}px)`; const size = Math.max(54, Math.min(420, innerHeight * 0.5, px)); mark.style.setProperty('--s', `${size}px`); const above = p.y + size / 2 + 44 > $('say').offsetTop - 6 && p.y - size / 2 > 80;      // keep the label clear of the message box
+    const on2 = archery.onTarget(), clear = archery.verdict === 'clear', locked = archery.lock === t; mark.className = `${!on2 ? '' : clear ? 'clear' : 'blocked'}${locked ? ' locked' : ''}${above ? ' above' : ''}`;
+    const who = t.kind === 'cave' ? `Cave ${this.rules.label(t.i)}` : 'The wumpus', state = !on2 ? (this.touch ? 'Lock on to aim' : this.pad ? 'RB locks on' : 'Q locks on') : clear ? 'Clear shot' : archery.verdict === 'far' ? 'Too far' : 'No clear shot', text = `${who}, ${dist} m. ${state}${locked ? ', locked on' : ''}`;
     if (this.markText !== text) $('marktext').textContent = this.markText = text;
     const said = `${who}|${state}|${locked}`; if (locked && this.markFor !== said) { this.markFor = said; $('live').textContent = `${who}, ${dist} metres. ${state}.`; }
   }
@@ -80,16 +80,17 @@ export class Hud {
     x.clearRect(0, 0, W, W); x.fillStyle = big ? '#241d15' : '#241d15e8'; x.fillRect(0, 0, W, W); x.lineCap = x.lineJoin = 'round'; x.textAlign = 'center'; x.textBaseline = 'middle';
     x.fillStyle = '#2c5a66'; x.beginPath(); x.arc(...P(0, 0), 21 * k, 0, 7); x.fill();
     for (const t of TRAILS) { const lit = r.visited.has(t.a) || r.visited.has(t.b) || over; x.strokeStyle = lit ? '#b39876' : '#6a5a48'; x.lineWidth = (big ? 6 : 9) * (lit ? 1 : 0.7); x.beginPath(); x.moveTo(...P(CAVES[t.a].x, CAVES[t.a].z)); t.pts.forEach(p => x.lineTo(...P(p[0], p[1]))); x.lineTo(...P(CAVES[t.b].x, CAVES[t.b].z)); x.stroke(); }
-    const R = big ? 30 : 32, font = s => `700 ${s}px "Atkinson Hyperlegible", sans-serif`;
+    const z = big ? Math.max(1, Math.min(1.65, W / (canvas.clientWidth || 620) / 2)) : 1;      // on a small screen, draw the marks bigger
+    const R = (big ? 30 : 32) * z, font = s => `700 ${s}px "Atkinson Hyperlegible", sans-serif`;
     CAVES.forEach((c, i) => {
       const [a, b] = P(c.x, c.z); if (a < -60 || b < -60 || a > W + 60 || b > W + 60) return; const v = r.visited.has(i), haz = over ? r.hz[i] : ['bat', 'pit'].includes(r.known.get(i)) ? r.known.get(i) : null;
       x.beginPath(); x.arc(a, b, R, 0, 7); x.fillStyle = haz ? '#120f0b' : v ? '#ffd27a' : '#120f0b'; x.fill(); x.setLineDash(v || haz ? [] : [9, 7]); x.lineWidth = 4; x.strokeStyle = haz ? COL[haz] : v ? '#f3ecdf' : '#d3c5b0'; x.stroke(); x.setLineDash([]);
-      x.fillStyle = v && !haz ? '#120f0b' : '#f3ecdf'; x.font = font(big ? 32 : 36); x.fillText(r.label(i), a, b + 2);
-      if (!big) return; const word = haz ? NAME[haz] : r.known.get(i) === 'clear' ? 'Empty' : ''; if (word) { x.font = font(25); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.strokeText(word, a, b + 48); x.fillStyle = COL[haz] || '#f3ecdf'; x.fillText(word, a, b + 48); }
-      const s = over ? [] : r.senses.get(i) || []; s.forEach((q, j) => { const img = this.icon(q); if (img.complete) { const u = a + (j - (s.length - 1) / 2) * 44, w = b - 56; x.fillStyle = '#120f0b'; x.beginPath(); x.arc(u, w, 22, 0, 7); x.fill(); x.drawImage(img, u - 17, w - 17, 34, 34); } });
+      x.fillStyle = v && !haz ? '#120f0b' : '#f3ecdf'; x.font = font((big ? 32 : 36) * z); x.fillText(r.label(i), a, b + 2);
+      if (!big) return; const word = haz ? NAME[haz] : r.known.get(i) === 'clear' ? 'Empty' : ''; if (word) { x.font = font(25 * z); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.strokeText(word, a, b + 48 * z); x.fillStyle = COL[haz] || '#f3ecdf'; x.fillText(word, a, b + 48 * z); }
+      const s = over ? [] : r.senses.get(i) || []; s.forEach((q, j) => { const img = this.icon(q); if (img.complete) { const u = a + (j - (s.length - 1) / 2) * 44 * z, w = b - 54 * z; x.fillStyle = '#120f0b'; x.beginPath(); x.arc(u, w, 22 * z, 0, 7); x.fill(); x.drawImage(img, u - 17 * z, w - 17 * z, 34 * z, 34 * z); } });
     });
     if (beast) { const [a, b] = P(beast.pos.x, beast.pos.z); x.font = font(big ? 28 : 30); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.fillStyle = '#ff9585'; x.beginPath(); x.arc(a, b, 14, 0, 7); x.stroke(); x.fill(); x.strokeText('Wumpus', a, b - 32); x.fillText('Wumpus', a, b - 32); }
-    const [a, b] = P(player.pos.x, player.pos.z); x.save(); x.translate(a, b); x.rotate(-player.camYaw + Math.PI); x.beginPath(); x.moveTo(0, -30); x.lineTo(20, 22); x.lineTo(0, 11); x.lineTo(-20, 22); x.closePath(); x.lineWidth = 9; x.strokeStyle = '#120f0b'; x.stroke(); x.fillStyle = '#5ee0c8'; x.fill(); x.restore();
+    const [a, b] = P(player.pos.x, player.pos.z); x.save(); x.translate(a, b); x.rotate(-player.camYaw + Math.PI); x.scale(z, z); x.beginPath(); x.moveTo(0, -30); x.lineTo(20, 22); x.lineTo(0, 11); x.lineTo(-20, 22); x.closePath(); x.lineWidth = 9; x.strokeStyle = '#120f0b'; x.stroke(); x.fillStyle = '#5ee0c8'; x.fill(); x.restore();
     if (big) this.describe(canvas, player);
   }
   icon(k) { this.imgs ??= {}; return this.imgs[k] ??= Object.assign(new Image(), { src: 'data:image/svg+xml,' + encodeURIComponent(ICON[k].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="68" height="68" ')) }); }
