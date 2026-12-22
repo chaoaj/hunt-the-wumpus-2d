@@ -46,7 +46,9 @@ export class Hero {
     const tunic = skin('#b98a4a'), dark = skin('#3d4654'), leather = skin('#6a452b'), face = skin('#c98d66'), hood = skin('#8f4534', { side: THREE.DoubleSide }), teal = skin('#2f9d92'), cream = skin('#ead9b5');
     const hips = this.hips = joint(g, 0, 0.93, 0);
     const lathe = (p, m, parent, y = 0) => mesh(new THREE.LatheGeometry(p.map(a => new THREE.Vector2(...a)), 16), m, parent, 0, y);
-    const skirt = lathe([[0.17, 0.08], [0.2, 0], [0.235, -0.14], [0.275, -0.26], [0.25, -0.26]], tunic, hips); skirt.scale.z = 0.8;
+    // Listed from the hem up, so the faces point outward. Two-sided, so the inside shows when the legs lift it.
+    const skirt = lathe([[0.275, -0.26], [0.235, -0.14], [0.2, 0], [0.17, 0.08]], skin('#b98a4a', { side: THREE.DoubleSide }), hips); skirt.scale.z = 0.8;
+    this.skirtGeo = skirt.geometry; this.skirt = skirt.geometry.attributes.position; this.skirtRest = this.skirt.array.slice();
     const torso = this.torso = joint(hips, 0, 0.04, 0);
     lathe([[0, 0], [0.17, 0], [0.165, 0.1], [0.2, 0.3], [0.215, 0.42], [0.16, 0.51], [0.08, 0.55], [0, 0.56]], tunic, torso).scale.z = 0.72;
     lathe([[0.18, 0], [0.19, 0.03], [0.18, 0.065]], leather, torso, -0.01).scale.z = 0.8;
@@ -141,6 +143,17 @@ export class Hero {
       leg.up.rotation.set(up, 0, sgn * (0.03 + a * 0.12)); leg.lo.rotation.x = lo;
     };
     legs(this.legL, 0, 1); legs(this.legR, Math.PI, -1);
+    // Push the skirt out in front of, and behind, whichever thigh is under it.
+    const sk = this.skirt, rest = this.skirtRest, uL = this.legL.up.rotation.x, uR = this.legR.up.rotation.x;
+    for (let i = 0; i < sk.count; i++) {
+      const x = rest[i * 3], y = rest[i * 3 + 1], z = rest[i * 3 + 2] * 0.8, d = Math.max(0, -0.05 - y); if (!d) continue;
+      const u = lerp(uR, uL, smooth(-0.06, 0.06, x)), edge = smooth(0.285, 0.2, Math.abs(x)), thigh = -Math.tan(u) * d * edge, room = 0.11 / Math.cos(u) * edge;
+      sk.setZ(i, (z >= 0 ? Math.max(z, thigh + room) : Math.min(z, thigh - room)) / 0.8);
+    }
+    sk.needsUpdate = true;
+    // Relight the new shape, and blend the first and last columns so no seam shows down the front.
+    const sg = this.skirtGeo; sg.computeVertexNormals(); const sn2 = sg.attributes.normal, end = sk.count - 4;
+    for (let k = 0; k < 4; k++) { tmp.fromBufferAttribute(sn2, k).add(dir.fromBufferAttribute(sn2, end + k)).normalize(); sn2.setXYZ(k, tmp.x, tmp.y, tmp.z); sn2.setXYZ(end + k, tmp.x, tmp.y, tmp.z); }
     const arms = (arm, k, sgn) => {
       const f = Math.sin(ph + k);
       arm.up.rotation.set(-f * swing * 0.9 - air * 0.5 * (1 - gl), 0, sgn * (0.13 + run * 0.1 + air * 0.6 * (1 - gl) + idle)); arm.lo.rotation.set(-(0.18 + mv * 0.35 + run * 0.9 + Math.max(0, f) * 0.3 * mv), 0, 0);
