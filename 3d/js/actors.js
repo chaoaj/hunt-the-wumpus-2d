@@ -369,33 +369,68 @@ export class Wumpus {
       for (let k = 0; k < 5; k++) { const r = 0.105 - k * 0.012, a = -s * (0.24 - k * 0.12); mesh(new THREE.SphereGeometry(1, 10, 8).scale(r, r * 0.85, r * 1.35), dark, foot, a, -0.085, 0.80 - k * k * 0.013); mesh(new THREE.SphereGeometry(1, 8, 6).scale(r * 0.6, r * 0.3, r * 0.55), nail, foot, a, -0.085 + r * 0.62, 0.86 - k * k * 0.013); }
       return { up, lo, foot };
     });
-    this.pos = g.position; this.yaw = 0; this.speed = 0; this.phase = 0; this.t = 0; this.fall = 0; this.roar = 0; this.crouch = 0; this.low = 0; this.pace = 0; this.stomp = null;
+    this.pos = g.position; this.yaw = 0; this.speed = 0; this.phase = 0; this.t = 0; this.dying = this.slope = this.tilt = 0; this.feet = [0, 1].map(() => ({ p: new V3(), pitch: 0 })); this.roar = 0; this.crouch = 0; this.low = 0; this.pace = 0; this.stomp = null;
   }
-  // speed sets the stride, roar throws the arms wide, crouch folds him down for a cave mouth, fall tips him over.
+  // speed sets the stride, roar throws the arms wide, crouch folds him down for a cave mouth, dying (seconds) plays his collapse.
   update(dt) {
     if (!this.group.visible) return;
-    this.t += dt; const run = clamp(this.speed / 9), walk = clamp(this.speed / 2.5), roar = this.roar, low = this.low = damp(this.low, this.crouch, 5, dt), before = this.phase; const pace = this.pace = damp(this.pace, this.speed, 9, dt), g = stride(pace, 2.6); if (pace > 0.15) this.phase = (this.phase + dt * pace / g.length) % 1;
-    if (walk > 0.5 && this.fall < 0.1 && (this.phase < before || (before < 0.5 && this.phase >= 0.5))) this.stomp?.(this.pos);      // a foot came down
-    const ph = this.phase * Math.PI * 2, sn = -Math.cos(ph), left = Math.cos(ph - g.planted * Math.PI), mid = Math.cos((ph - g.planted * Math.PI) * 2), br = Math.sin(this.t * 1.7), still = 1 - walk, down = this.fall;
-    this.pos.y += down * 0.95;
-    this.group.rotation.set(-down * 1.50, this.yaw, -left * 0.03 * walk, 'YXZ');
+    this.t += dt; const roar = this.roar, low = this.low = damp(this.low, this.crouch, 5, dt), before = this.phase; const pace = this.pace = damp(this.pace, this.speed, 9, dt), g = stride(pace, 2.6), run = clamp(pace / 9), walk = clamp(pace / 2.5); if (pace > 0.15) this.phase = (this.phase + dt * pace / g.length) % 1;
+    if (walk > 0.5 && !this.dying && (this.phase < before || (before < 0.5 && this.phase >= 0.5))) this.stomp?.(this.pos);      // a foot came down
+    const ph = this.phase * Math.PI * 2, sn = -Math.cos(ph), left = Math.cos(ph - g.planted * Math.PI), mid = Math.cos((ph - g.planted * Math.PI) * 2), br = Math.sin(this.t * 1.7), still = 1 - walk;
+    this.group.rotation.set(0, this.yaw, -left * 0.03 * walk, 'YXZ');
     this.hips.position.set(left * 0.11 * walk, 2.27 - 0.10 * walk - 0.16 * g.run * walk + mid * lerp(0.05, -0.12, g.run) * walk - low * 0.62, 0); this.hips.rotation.set(0, sn * 0.16 * walk, -left * 0.05 * walk);
     const lean = 0.15 + 0.12 * walk + 0.20 * run + low * 0.62 - roar * 0.34 + br * 0.015 * still;
-    this.torso.rotation.set(lean * (1 - down), -sn * 0.26 * walk + Math.sin(this.t * 0.6) * 0.05 * still, -sn * 0.05 * walk); this.torso.scale.set(1 + br * 0.012, 1, 1 + br * 0.022 + roar * 0.05);
-    this.neck.rotation.set(-lean * 0.62 * (1 - down) - roar * 0.30, sn * 0.12 * walk + Math.sin(this.t * 0.47) * 0.16 * still * (1 - roar), 0);      // the head stays level while the body rolls
-    this.jaw.rotation.x = 0.03 + roar * 0.62 + run * 0.10 + Math.max(0, br) * 0.02; const blink = Math.sin(this.t * 0.9) > 0.985 || down > 0.9 ? 0.12 : 1; this.eyes.forEach(e => { e.scale.y = blink; });
+    this.torso.rotation.set(lean, -sn * 0.26 * walk + Math.sin(this.t * 0.6) * 0.05 * still, -sn * 0.05 * walk); this.torso.scale.set(1 + br * 0.012, 1, 1 + br * 0.022 + roar * 0.05);
+    this.neck.rotation.set(-lean * 0.62 - roar * 0.30, sn * 0.12 * walk + Math.sin(this.t * 0.47) * 0.16 * still * (1 - roar), 0);      // the head stays level while the body rolls
+    this.jaw.rotation.x = 0.03 + roar * 0.62 + run * 0.10 + Math.max(0, br) * 0.02; const blink = Math.sin(this.t * 0.9) > 0.985 ? 0.12 : 1; this.eyes.forEach(e => { e.scale.y = blink; });
     this.hips.updateMatrix(); mat.copy(this.hips.matrix).invert();
-    this.legs.forEach((l, i) => {
-      const sgn = i ? -1 : 1; step(this.phase + i * 0.5, g, foot); tmp.set(sgn * lerp(0.54, 0.34, g.run * walk), 0.17 + foot.y * walk, foot.z * walk + low * 0.12 + (1 - walk) * sgn * 0.10).applyMatrix4(mat); reachLeg(tmp.x - sgn * 0.56, tmp.y + 0.02, tmp.z, 1.10, 1.02, bend);
-      const up = lerp(bend.hip, -0.08 - 0.25 * i, down), lo = lerp(bend.knee, 0.20 + 0.42 * i, down); l.up.rotation.set(up, 0, lerp(bend.side, sgn * 0.21, down)); l.lo.rotation.x = lo; l.foot.rotation.x = lerp(clamp(foot.pitch * walk * 0.8 - up - lo, -0.9, 0.9), 0.1, down);
+    if (!this.dying) this.legs.forEach((l, i) => {
+      const sgn = i ? -1 : 1; step(this.phase + i * 0.5, g, foot); const at = this.feet[i]; at.pitch = foot.pitch * walk * 0.8; tmp.copy(at.p.set(sgn * lerp(0.54, 0.34, g.run * walk), 0.17 + foot.y * walk, foot.z * walk + low * 0.12 + (1 - walk) * sgn * 0.10)).applyMatrix4(mat); reachLeg(tmp.x - sgn * 0.56, tmp.y + 0.02, tmp.z, 1.10, 1.02, bend);
+      l.up.rotation.set(bend.hip, 0, bend.side); l.lo.rotation.x = bend.knee; l.foot.rotation.x = clamp(at.pitch - bend.hip - bend.knee, -0.9, 0.9);
     });
     this.arms.forEach((m, i) => {
       const s = i ? -1 : 1, f = Math.cos(ph + (i ? 0 : Math.PI) - 0.25), swing = (0.40 + 0.42 * run) * walk;
-      m.up.rotation.set(-f * swing - lean * 0.75 * (1 - down) - roar * 0.75, 0, s * (0.16 + br * 0.015 + roar * 1.05 + down * 0.95)); m.lo.rotation.set(-(0.22 + 0.30 * walk + 0.50 * run + Math.max(0, f) * 0.35 * walk + roar * 0.95) * (1 - down * 0.6), 0, 0);
+      m.up.rotation.set(-f * swing - lean * 0.75 - roar * 0.75, 0, s * (0.16 + br * 0.015 + roar * 1.05)); m.lo.rotation.set(-(0.22 + 0.30 * walk + 0.50 * run + Math.max(0, f) * 0.35 * walk + roar * 0.95), 0, 0);
       m.hand.rotation.set(0.1 - roar * 0.35, 0, 0); m.digits.forEach((d, k) => { d.rotation.set((k - 1.5) * roar * 0.16, 0, -s * (0.28 - roar * 0.35)); });
     });
+    if (this.dying) this.collapse(dt, pace);
+  }
+  // Stagger, drop to the knees, sway, then pitch forward. The feet stay where they were planted and the knees are the hinge.
+  collapse(dt, pace) {
+    const T = this.dying, f = this.feet, d = pose(T), live = 1 - smooth(0, 0.5, T), mix = (o, x, y, z) => o.rotation.set(lerp(x, o.rotation.x, live), lerp(y, o.rotation.y, live), lerp(z, o.rotation.z, live));
+    const knock = shudder(T - KNEES), thud = shudder(T - GROUND), flat = smooth(KNEES, GROUND, T);
+    f.forEach((q, i) => { q.p.z -= pace * dt; q.p.y = damp(q.p.y, 0.17, 12, dt); const mid = (f[0].p.z + f[1].p.z) / 2; if (T > 0.85) q.p.z = damp(q.p.z, mid + (i ? -0.10 : 0.10), 3 * smooth(0.85, 1.2, T), dt); });
+    // Lie along the slope, not through it.
+    this.group.rotation.set(-this.slope * smooth(0.85, GROUND, T), this.yaw, this.tilt * smooth(0.85, GROUND, T), 'YXZ');
+    const knee = (f[0].p.z + f[1].p.z) / 2 + 0.93, h = this.hips; h.position.set(lerp(0, h.position.x, live) + d.sway * 0.5, lerp(h.position.y, 0.34 + 1.10 * Math.cos(d.thigh) - knock * 0.06 + thud * 0.05, d.drop), lerp(0, knee + 1.10 * Math.sin(d.thigh), d.drop)); mix(h, 0, 0, 0);
+    mix(this.torso, d.lean + knock * 0.10 - thud * 0.045, d.sway * 0.8, d.sway); mix(this.neck, d.nod + knock * 0.22 - thud * 0.06, d.turn, d.sway * -0.6);
+    const out = smooth(GROUND + 0.3, GROUND + 1.6, T); this.torso.scale.set(1, 1, 1 - 0.05 * out); this.jaw.rotation.x = lerp(0.30 - 0.12 * out, this.jaw.rotation.x, live); const lid = lerp(1, 0.10, smooth(GROUND - 0.5, GROUND + 0.5, T)); this.eyes.forEach(e => { e.scale.y = lid; });
+    h.updateMatrix(); mat.copy(h.matrix).invert();
+    this.legs.forEach((l, i) => {
+      const s = i ? -1 : 1, q = f[i], roll = smooth(0.8, KNEES, T), pitch = lerp(q.pitch * live, 1.15 + 0.25 * flat, roll);
+      tmp.set(q.p.x, q.p.y + roll * 0.14, q.p.z).applyMatrix4(mat); reachLeg(tmp.x - s * 0.56, tmp.y + 0.02, tmp.z, 1.10, 1.02, bend);
+      l.up.rotation.set(bend.hip, 0, bend.side); l.lo.rotation.x = bend.knee; l.foot.rotation.x = clamp(pitch - bend.hip - bend.knee, -0.9, 1.1);
+    });
+    this.arms.forEach((m, i) => { const s = i ? -1 : 1, [a, b, c] = i ? [d.armR, d.outR, d.bendR] : [d.armL, d.outL, d.bendL]; mix(m.up, -a + thud * 0.10, 0, s * b); mix(m.lo, -c - knock * 0.15, 0, 0); mix(m.hand, 0.1 - 0.2 * flat, 0, 0); });
   }
 }
+// The collapse as key poses. `fall` segments speed up like something dropping; the rest ease in and out.
+const KNEES = 1.4, GROUND = 3.3, NAMES = ['drop', 'thigh', 'lean', 'nod', 'turn', 'sway', 'armL', 'outL', 'bendL', 'armR', 'outR', 'bendR'], KEYS = [
+  // time, fall?  drop  thigh  lean   nod   turn   sway   left arm: up out bend   right arm
+  [0.00, 0,       0.00, 0.00,  0.25, -0.10, 0.00,  0.00,  0.20, 0.25, 0.40,   0.50, 0.10, 1.00],
+  [0.55, 0,       0.02, 0.00,  0.46,  0.22, 0.10,  0.05,  0.35, 0.40, 0.45,   0.95, -0.12, 1.75],      // clutches his chest
+  [0.90, 0,       0.08, 0.00,  0.28, -0.12, 0.00, -0.05,  0.15, 0.50, 0.55,   0.95, -0.12, 1.75],
+  [KNEES, 1,      1.00, 0.00,  0.34,  0.10, 0.00, -0.03,  0.40, 0.45, 0.40,   0.80, 0.00, 1.40],      // knees hit
+  [1.80, 0,       1.00, 0.03,  0.62,  0.42, 0.05,  0.05,  0.62, 0.22, 0.25,   0.66, 0.16, 0.50],      // slumps
+  [2.40, 0,       1.00, -0.06, 0.38, -0.16, 0.12, -0.04,  0.42, 0.20, 0.22,   0.42, 0.20, 0.25],      // lifts his head one last time
+  [GROUND, 1,     1.00, 1.07,  1.42, -0.12, 0.50,  0.02,  2.20, 0.40, 0.45,   0.42, 0.45, 0.35],      // hits the ground
+  [3.80, 0,       1.00, 1.07,  1.42, -0.06, 1.05,  0.02,  2.44, 0.50, 0.08,   0.17, 0.52, 0.12],
+], now = {};
+function pose(t) {
+  let i = 1; while (i < KEYS.length - 1 && t > KEYS[i][0]) i++; const a = KEYS[i - 1], b = KEYS[i], u = clamp((t - a[0]) / (b[0] - a[0])), k = b[1] ? u ** 2.3 : u * u * (3 - 2 * u); NAMES.forEach((n, j) => { now[n] = lerp(a[j + 2], b[j + 2], k); }); return now;
+}
+const shudder = t => t < 0 ? 0 : Math.exp(-6 * t) * Math.sin(13 * t);      // a body's give and rebound after it hits
+Wumpus.KNEES = KNEES; Wumpus.GROUND = GROUND;
 function toonFur(geometry, len, color, dark, trim, droop, uniforms) {
   const m = new THREE.Mesh(geometry, toon({ color }, {
     uniforms: { ...uniforms, uDark: { value: new THREE.Color(dark) } },

@@ -83,7 +83,7 @@ let paused = false, hour = 16.6, hourTo = null, cine = null, inside = -1, near =
 const LOOK = new V3(), EYE = new V3(), t1 = new V3(), t2 = new V3();
 
 function newHunt() {
-  rules.newGame(); caves.reset(rules); archery.reset(); bats.stop(); wumpus.group.visible = false; wumpus.fall = 0; wumpus.roar = 0; beast = null; archery.beast = null; cine = null; puffs.life.fill(0);
+  rules.newGame(); caves.reset(rules); archery.reset(); bats.stop(); wumpus.group.visible = false; wumpus.dying = 0; wumpus.roar = 0; beast = null; archery.beast = null; cine = null; puffs.life.fill(0);
   const c = CAVES[rules.start], [x, z] = toWorld(c, 0, 19); player.reset(x, z, c.yaw); hero.show(true); hero.fresh = true; inside = -1;
   caves.explore(rules.start); hero.setQuiver(rules.arrows); hud.vitals(); post.u.fade.value = 0; post.u.hurt.value = 0; state = 'play'; tip = 0;
   hud.card(`Cave ${rules.label(rules.start)}`);
@@ -105,7 +105,7 @@ function enterCave(i) {
 function senseAloud(s) { if (s.includes('wumpus')) sound.smell(); if (s.includes('bat')) sound.rustle(); if (s.includes('pit')) sound.cold(); }
 
 function eaten(c, n) {
-  caves.unveil(c.i); caves.glow(c.i, 0.42); hero.show(false); const [x, z] = toWorld(c, 0, -3.4); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.speed = 0; wumpus.fall = 0; wumpus.crouch = wumpus.low = 0;
+  caves.unveil(c.i); caves.glow(c.i, 0.42); hero.show(false); const [x, z] = toWorld(c, 0, -3.4); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.speed = 0; wumpus.dying = 0; wumpus.crouch = wumpus.low = 0;
   hud.say([`You walk into cave ${n}.`, 'The wumpus is awake, and he is looking at you.'], 4); indoor.value = 1;
   play(4.4, (t, dt) => {
     wumpus.roar = smooth(0.9, 1.4, t) * smooth(2.7, 2.3, t); if (cine.last < 0.9 && t >= 0.9) { sound.roar(); player.shake = 1.2; }
@@ -178,7 +178,7 @@ function arrowInCave(i) {
 
 // ---------- THE WUMPUS IN THE OPEN ----------
 function loose() {
-  const { from, to } = rules.roaming, c = CAVES[from], [x, z] = toWorld(c, 0, 8), d = Math.hypot(x - player.pos.x, z - player.pos.z); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.fall = 0; wumpus.speed = 0;
+  const { from, to } = rules.roaming, c = CAVES[from], [x, z] = toWorld(c, 0, 8), d = Math.hypot(x - player.pos.x, z - player.pos.z); wumpus.group.visible = true; wumpus.pos.set(x, c.y, z); wumpus.yaw = c.yaw; wumpus.dying = 0; wumpus.speed = 0;
   beast = { kind: 'beast', pos: new V3(x, c.y + 2.7, z), vel: new V3(), to, phase: 'out', t: 0, hit: 0, chase: 0 }; wumpus.crouch = wumpus.low = 1; archery.beast = beast; sound.roar(clamp(d / 220)); chaseRest = 0; caves.unveil(from);
 }
 function runBeast(dt) {
@@ -214,30 +214,40 @@ function settleBeast() {
 
 // ---------- WINNING ----------
 function slayInCave(i) {
-  const c = CAVES[i]; beast = null; archery.beast = null; caves.unveil(i); wumpus.group.visible = true; wumpus.fall = 0; wumpus.crouch = wumpus.low = 1; sound.roar(0.1); hud.say(`Your arrow flies into cave ${rules.label(i)}. Something very large is upset about it.`, 4);
+  const c = CAVES[i]; beast = null; archery.beast = null; caves.unveil(i); wumpus.group.visible = true; wumpus.dying = 0; wumpus.crouch = wumpus.low = 1; sound.roar(0.1); hud.say(`Your arrow flies into cave ${rules.label(i)}. Something very large is upset about it.`, 4);
   const [fx, fz] = toWorld(c, 0, 17.5); if (Math.hypot(player.pos.x - fx, player.pos.z - fz) < 8) { const [px, pz] = toWorld(c, -9, 20); player.pos.set(px, heightAt(px, pz), pz); }
-  topple((t, dt) => { const z = lerp(4, 17.5, smooth(0.5, 2.4, t)), [x, w] = toWorld(c, Math.sin(t * 4) * 0.5, z); wumpus.pos.set(x, heightAt(x, w), w); wumpus.yaw = c.yaw; wumpus.speed = t < 2.4 ? 4 : 0; wumpus.crouch = t < 1.7 ? 1 : 0; }, viewOf(fx, fz, c.yaw));
+  const [sx, sz] = toWorld(c, 0, 4); wumpus.pos.set(sx, heightAt(sx, sz), sz); wumpus.yaw = c.yaw; wumpus.speed = wumpus.pace = 0;
+  topple(13.5, 7, 0.4, viewOf(fx, fz, c.yaw));
 }
 function slayOutside() {
-  rules.shotRoamingWumpus(); const yaw = wumpus.yaw, v = beast.vel.clone(), from = wumpus.pos.clone(); beast = null; archery.beast = null; sound.roar(0.1); hud.say('Your arrow finds the wumpus on the run!', 4);
-  topple((t, dt) => { const s = Math.max(0, 1 - t / 2.2); wumpus.speed = 8 * s; from.addScaledVector(v, dt * s); from.y = heightAt(from.x, from.z); wumpus.pos.copy(from); }, viewOf(from.x + v.x * 1.1, from.z + v.z * 1.1, yaw));
+  rules.shotRoamingWumpus(); const p = wumpus.pos, yaw = wumpus.yaw, top = Math.max(3, wumpus.speed), far = Math.max(2.5, top * 0.8); beast = null; archery.beast = null; sound.roar(0.1); hud.say('Your arrow finds the wumpus on the run!', 4);
+  topple(far, top, 0, viewOf(p.x + Math.sin(yaw) * far, p.z + Math.cos(yaw) * far, yaw));
 }
 // Find a good place to film from: level or higher ground in front, with nothing in the way.
 function viewOf(x, z, yaw) {
   let best = null, bs = 1e9; const y = heightAt(x, z) + 2.4;
   for (const o of [0.45, -0.45, 0, 0.9, -0.9, 1.4, -1.4, 2.2, -2.2]) for (const d of [15, 11.5]) {
-    const ex = x + Math.sin(yaw + o) * d, ez = z + Math.cos(yaw + o) * d, ey = heightAt(ex, ez) + 2.8; let s = Math.abs(o) * 1.5 + Math.max(0, y - ey) * 4 + Math.max(0, ey - y - 3) + (d < 15 ? 1 : 0);
+    const ex = x + Math.sin(yaw + o) * d, ez = z + Math.cos(yaw + o) * d, ey = heightAt(ex, ez) + 2.8; let s = Math.abs(Math.abs(o) - 0.9) * 1.5 + Math.max(0, y - ey) * 4 + Math.max(0, ey - y - 3) + (d < 15 ? 1 : 0);
     for (let k = 0.1; k < 0.95; k += 0.08) { const px = lerp(ex, x, k), py = lerp(ey, y, k), pz = lerp(ez, z, k); if (cragAt(px, py, pz) < 0.4 || py < heightAt(px, pz) + 0.6) s += 4; for (const q of solidsNear(px, pz)) if (Math.hypot(q.x - px, q.z - pz) < q.r + 1.4) s += 1.5; }
     if (s < bs) { bs = s; best = [ex, ez]; }
   }
   return best;
 }
-function topple(move, eye) {
-  let first = true;
-  play(8.5, (t, dt) => {
-    move(t, dt); wumpus.roar = smooth(0.2, 0.6, t) * smooth(3, 2.4, t); wumpus.fall = smooth(2.5, 3.5, t) ** 2; if (cine.last < 3.45 && t >= 3.45) { sound.stomp(1); player.shake = 1.1; puffs.burst(wumpus.pos, 40, 7, 2.2, 2, [0.46, 0.38, 0.27]); }
-    if (cine.last < 4.2 && t >= 4.2) sound.win(); if (t > 3.6 && Math.random() < 0.4) puffs.add(t1.copy(wumpus.pos).add(t2.set((Math.random() - 0.5) * 6, Math.random() * 2, (Math.random() - 0.5) * 6)), t2.set(0, 1.5, 0), 0.22, 2.4, [1.6, 1.25, 0.5], 0.8);
-    const [ex, ez] = eye; EYE.set(ex, heightAt(ex, ez) + 2.4 + smooth(3, 7, t) * 3.4, ez); LOOK.copy(wumpus.pos); LOOK.y += lerp(3, 0.6, smooth(2.6, 4, t)); aimCamera(EYE, LOOK, first ? 99 : 3, dt); first = false;
+// He staggers on for `left` metres, slowing down, then collapses. He moves only as far as his feet carry him, so nothing slides.
+function topple(left, top, wait, eye) {
+  let first = true; const yaw = wumpus.yaw, p = wumpus.pos, long = left; wumpus.dying = 0;
+  play(10, (t, dt) => {
+    const go = wumpus.pace * dt, was = wumpus.dying; if (t > wait) left -= go; if (!was) wumpus.yaw = yaw + Math.sin(t * 3.4) * 0.13 * smooth(0, 1.5, left) * smooth(long, long - 2, left);
+    p.x += Math.sin(wumpus.yaw) * go; p.z += Math.cos(wumpus.yaw) * go; p.y = heightAt(p.x, p.z);
+    wumpus.speed = t < wait || was || left < 0.35 ? 0 : clamp(left * 1.5, 2.6, top); wumpus.crouch = long > 12 && left > 6.5 ? 1 : 0;
+    if (was || (t > wait && left < 0.35) || t > 4) wumpus.dying += dt;
+    const T = wumpus.dying, hit = at => was < at && T >= at, sx = Math.sin(wumpus.yaw), cz = Math.cos(wumpus.yaw);
+    if (T && !was) { const rise = (x, z, r) => Math.atan((heightAt(p.x + x * r, p.z + z * r) - heightAt(p.x - x, p.z - z)) / (r + 1)); wumpus.slope = rise(sx, cz, 3.4); wumpus.tilt = rise(cz, -sx, 1); }
+    wumpus.roar = smooth(0.1, 0.5, t) * (1 - smooth(0, 0.5, T)) * smooth(0, 3, left + 0.8);
+    if (hit(Wumpus.KNEES)) { sound.stomp(0.6); player.shake = 0.5; puffs.burst(t1.set(p.x + sx, p.y, p.z + cz), 16, 4, 1.2, 1.4, [0.46, 0.38, 0.27]); }
+    if (hit(Wumpus.GROUND)) { sound.stomp(1); player.shake = 1.1; puffs.burst(t1.set(p.x + sx * 3, p.y, p.z + cz * 3), 40, 7, 2.2, 2, [0.46, 0.38, 0.27]); }
+    if (hit(4.2)) sound.win(); if (T > 3.9 && Math.random() < 0.4) puffs.add(t1.set(p.x + sx * 2.4, p.y, p.z + cz * 2.4).add(t2.set((Math.random() - 0.5) * 6, Math.random() * 2, (Math.random() - 0.5) * 6)), t2.set(0, 1.5, 0), 0.22, 2.4, [1.6, 1.25, 0.5], 0.8);
+    const [ex, ez] = eye; EYE.set(ex, heightAt(ex, ez) + 2.4 + smooth(2, 5.5, T) * 2.6, ez); const lie = smooth(0.8, 3.4, T); LOOK.set(p.x + sx * 2 * lie, p.y + lerp(3, 0.8, lie), p.z + cz * 2 * lie); aimCamera(EYE, LOOK, first ? 99 : 3, dt); first = false;
   }, () => finish('won', 'You killed the wumpus', 'Good job, buddy! The valley can sleep tonight.'));
 }
 function finish(result, title, text) {
