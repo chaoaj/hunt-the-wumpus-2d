@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { G } from './materials.js';
 
-export const LAYER = { rock: 0, dirt: 1, turf: 2, bark: 3, weave: 4, leather: 5, wood: 6, sand: 7, folds: 8 };
-const COUNT = 9;
+export const LAYER = { rock: 0, dirt: 1, turf: 2, bark: 3, weave: 4, leather: 5, wood: 6, sand: 7, folds: 8, knit: 9, quilt: 10 };
+const COUNT = 11;
 
 const PAINT = /* glsl */`
 precision highp float; varying vec2 vUv; uniform float layer, texel;
@@ -60,11 +60,17 @@ vec2 surf(vec2 u){           // returns height and tone
     float split=smoothstep(.80,.93,vn(vec2(u.x*46.+w*12.,u.y*2.+4.),vec2(46,2))); return vec2(r*.22+f*.2+g*.25-split*.4,(.60+.24*r+.22*f+.16*(g-.5))*(1.-.45*split)); }
   if(layer<7.5){             // sand: wind ripples and grains
     float w=fb(u,vec2(4)); float r=sin(6.28318*(u.y*8.+w*1.6))*.5+.5, f=vn(u*180.,vec2(180)); return vec2(r*r*.5+w*.3+f*.07,.76+.16*r+.14*f); }
+  if(layer>9.5){             // quilt: padded diamonds, sunk along the stitched lines
+    vec2 q=vec2(u.x+u.y,u.x-u.y)*4., f=abs(fract(q)-.5)*2.; float e=min(1.-f.x,1.-f.y), pad=smoothstep(0.,.75,e), g=fb(u,vec2(12)), along=(1.-f.x<1.-f.y?q.y:q.x)*7.; float thread=smoothstep(.055,.03,e)*step(.35,fract(along));
+    return vec2(pad*.7+g*.12+thread*.10,(.60+.32*pad)*(.82+.32*g)+thread*.42); }
+  if(layer>8.5){             // knit: columns of little V stitches
+    vec2 q=u*vec2(14.,18.); float c=fract(q.x)-.5, w=abs(c)*2.; float v=fract(q.y+w*.62), a=smoothstep(0.,.28,v)*smoothstep(1.,.62,v), b=smoothstep(.0,.20,w)*smoothstep(1.,.78,w), g=vn(u*140.,vec2(140)); float h=a*b;
+    return vec2(h*.8+g*.08,.40+.55*h+.12*(g-.5)); }
   // folds: the soft creases in worn cloth
   float w=fb(u,vec2(3)); float a=1.-abs(vn(vec2(u.x*6.+w*2.4,u.y*3.+w),vec2(6,3))*2.-1.), b=1.-abs(vn(vec2(u.x*13.+w*3.,u.y*7.),vec2(13,7))*2.-1.); float h=a*a*.6+b*b*.22; return vec2(h,.70+.38*h+.18*(w-.5));
 }
 void main(){
-  float e=texel, k=layer<.5?.052:layer<1.5?.022:layer<2.5?.020:layer<3.5?.040:layer<4.5?.010:layer<5.5?.014:layer<6.5?.014:layer<7.5?.020:.055;
+  float e=texel, k=layer<.5?.052:layer<1.5?.022:layer<2.5?.020:layer<3.5?.040:layer<4.5?.010:layer<5.5?.014:layer<6.5?.014:layer<7.5?.020:layer<8.5?.055:layer<9.5?.026:.050;
   vec2 c=surf(vUv); vec2 d=vec2(c.x-surf(vUv+vec2(e,0.)).x,c.x-surf(vUv+vec2(0.,e)).x)/e*k;
   gl_FragColor=vec4(d/sqrt(1.+dot(d,d))*.5+.5,clamp(c.x,0.,1.),clamp(c.y*.72,0.,1.));
 }`;

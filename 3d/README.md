@@ -134,6 +134,7 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 | `js/materials.js` | Shared cel shading, haze and cloud shadows |
 | `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood and sand textures, painted by the graphics card at start-up |
 | `js/sky.js`, `js/post.js` | Sky and time of day. Contact shading, glow, light shafts and colour |
+| `js/face.js` | The ranger's sculpted face, eyes, hair and goatee |
 | `js/actors.js` | The ranger, the wumpus, the bats and dust |
 | `js/gait.js` | How legs walk and run |
 | `js/player.js`, `js/input.js` | Movement, camera, keyboard and mouse |
