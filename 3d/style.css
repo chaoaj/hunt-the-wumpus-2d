@@ -96,6 +96,15 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
   .touch #say { bottom: calc(var(--b) + 226px); max-width: 92vw; } .touch .hint { bottom: calc(var(--b) + 190px); } .touch .beast { top: calc(var(--t) + 200px); white-space: nowrap; }
   .touch .mini { top: calc(var(--t) + 56px); right: var(--r); } .touch #titlecard { top: 38%; }
 }
+/* Sideways, the cave panel sits top centre, so both thumbs have the lower corners to themselves. */
+@media (orientation: landscape) {
+  .touch .vitals { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .touch .here { left: 50%; transform: translateX(-50%); top: var(--t); width: min(430px, calc(100vw - 2 * (max(var(--l), var(--r)) + 172px))); padding: 5px 10px 7px; border-left: 0; border-top: 3px solid var(--glow); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 12px; }
+  .touch .here h2 { font-size: 22px; white-space: nowrap; } .touch #senses { margin: 0; } .touch #trails { grid-column: 1 / -1; margin-top: 5px; }
+  .touch #hud:has(#beast:not([hidden])) .here { top: calc(var(--t) + 42px); } .touch .beast { white-space: nowrap; } .touch #titlecard { top: 42%; }
+  .touch #hud:has(#awaybtn:not([hidden])) .here { display: none; }      /* aiming: nothing in front of the target, whose label names the cave */
+}
+@media (orientation: landscape) and (max-width: 740px) { .touch .here { grid-template-columns: 1fr; } .touch .here h2 { font-size: 20px; } .touch #senses li { font-size: 14px; line-height: 1.15; } }
 /* small screens: menus */
 @media (max-width: 620px), (max-height: 520px) {
   .screen { padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); } h1 { font-size: clamp(46px, 13vmin, 72px); margin-bottom: 10px; } .lead { font-size: 17px; } .small { font-size: 15px; margin-top: 12px; } #loading { margin: 8px 0 4px; }
