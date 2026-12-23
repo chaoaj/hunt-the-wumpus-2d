@@ -146,7 +146,7 @@ The cues repeat what the cave panel says, so you never need sound to play.
 
 The signpost where you wake up has a wood-burned carving on it. Click or tap it, or press X beside it, to open a stereogram.
 
-`js/egg.js` photographs the 3D wumpus as a height map, then builds the picture from that. Each point on his shape makes two pixels in the fur match, and the closer together they are, the nearer the point looks. **Show the hidden shape** reveals it for anyone who can't see stereograms, and the picture has a text description.
+`js/egg.js` photographs the 3D wumpus as a height map, then builds the picture from that. It shows a row of his outlines. With relaxed eyes, neighbouring outlines merge into one, and the closer together two matching points are, the nearer they look. Only the middle pair is drawn with that depth, so the row turns into one solid wumpus in the centre with flat outlines beside him. **Show the 3D shape** reveals it for anyone who can't see stereograms, and the picture has a text description.
 
 ## Accessibility
 
