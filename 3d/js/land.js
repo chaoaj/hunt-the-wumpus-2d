@@ -462,10 +462,11 @@ export function makeCaves(coarse = false) {
   const crystals = [3, 11, 24].map((seed, v) => { const list = shards.filter((_, i) => i % 3 === v), mesh = instanced(crystalShape(seed), cm, list, true); list.forEach((s, i) => place(mesh, i, s.c, s.lx, -0.06, s.lz, s.ry, s.s, s.rx)); mesh.computeBoundingSphere(); return { mesh, list }; });
 
   // Two stone braziers at every mouth. They burn once you have explored the cave.
-  const pts = [[0, 0], [0.62, 0], [0.62, 0.2], [0.34, 0.42], [0.26, 1.0], [0.4, 1.25], [0.72, 1.4], [0.78, 1.68], [0.62, 1.68], [0.5, 1.5], [0, 1.5]].map(p => new THREE.Vector2(...p));
-  const spots = CAVES.flatMap(c => [[c, -5, 14.4], [c, 5, 14.4]]);
+  // Each stands on the ground at its own spot, not at the level of the cave floor, and its footing goes down below the grass so a slope never shows a gap.
+  const pts = [[0, -0.8], [0.66, -0.8], [0.66, 0.04], [0.62, 0.07], [0.62, 0.2], [0.34, 0.42], [0.26, 1.0], [0.4, 1.25], [0.72, 1.4], [0.78, 1.68], [0.62, 1.68], [0.5, 1.5], [0, 1.5]].map(p => new THREE.Vector2(...p));
+  const spots = CAVES.flatMap(c => [-5, 5].map(lx => [c, lx, 14.4, heightAt(...toWorld(c, lx, 14.4)) - c.y]));
   const bowl = instanced(new THREE.LatheGeometry(pts, 10), toon({ color: '#a89b8a' }, { tex: [[0, 0.7, 0.8, 0.95]] }), spots);
-  spots.forEach(([c, lx, lz], i) => { place(bowl, i, c, lx, -0.05, lz); const [x, z] = toWorld(c, lx, lz); addSolid(x, z, 0.7, 1.7); });
+  spots.forEach(([c, lx, lz, up], i) => { place(bowl, i, c, lx, up, lz); const [x, z] = toWorld(c, lx, lz); addSolid(x, z, 0.7, 1.7); });
   bowl.castShadow = bowl.receiveShadow = true; bowl.computeBoundingSphere();
   const flame = instanced(new THREE.PlaneGeometry(1.5, 2.3).translate(0, 1.0, 0), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: G,
@@ -477,7 +478,7 @@ export function makeCaves(coarse = false) {
         float w=.52*(1.-y*.85)*smoothstep(0.,.14,y); float f=smoothstep(w,w*.25,abs(p.x))*smoothstep(1.,.35,y+(n-.5)*.7);
         vec3 c=mix(vec3(1.,.22,.03),vec3(1.,.75,.25),f*f)*f*3.2; gl_FragColor=vec4(c*vLit,f*vLit); }`,
   }), spots, true);
-  spots.forEach(([c, lx, lz], i) => place(flame, i, c, lx, 1.45, lz)); flame.frustumCulled = false; flame.renderOrder = 4;
+  spots.forEach(([c, lx, lz, up], i) => place(flame, i, c, lx, up + 1.5, lz)); flame.frustumCulled = false; flame.renderOrder = 4;
 
   // The dark: drifting curtains across the tunnel of every cave you have not been in.
   const curtains = CAVES.flatMap(c => [4.2, 5.4, 6.6].map(z => [c, z]));
