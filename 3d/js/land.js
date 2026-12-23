@@ -4,7 +4,8 @@ import { G, NOISE, toon } from './materials.js';
 import { SIZE, HALF, N, H, M, CAVES, TRAILS, TREES, BOULDERS, DIRT, SHADE, FOREST, WATER,
   heightAt, normalAt, raw, paintAt, toWorld, trail, addSolid } from './world.js';
 import { ADJ } from './rules.js';
-import { crystalShape, crystalClusters, crystalMat, signBoard, signPost, signMat } from './props.js';
+import { crystalShape, crystalClusters, crystalMat, signBoard, signPost, signMat, makePlaque } from './props.js';
+import { makePits } from './pit.js';
 import { buildCrag, cragSDF, hollow } from './cavesdf.js';
 import { clamp, rng, fbm2, noise3, smooth } from './util.js';
 
@@ -89,7 +90,7 @@ export function makeGround(coarse = false) {
     vPars: 'varying vec3 vN;', vNormal: 'vN=objectNormal;',
     fPars: 'varying vec3 vN; uniform vec3 uCaves[20]; uniform vec4 uPits[2]; float gDeep; float gLit;' + `\n${ALPINE}`,
     fColor: /* glsl */`
-      for(int i=0;i<2;i++) if(uPits[i].z>0. && distance(vW.xz,uPits[i].xy)<uPits[i].z+(vnoise(vW.xz*1.3)-.5)*.7) discard;
+      for(int i=0;i<2;i++) if(uPits[i].z>0. && distance(vW.xz,uPits[i].xy)<uPits[i].z+(vnoise(vW.xz*1.3)-.5)*.7+(vnoise(vW.xz*5.)-.5)*.22) discard;
       vec2 p=vW.xz; vec4 m=texture2D(uMask,worldUv(p)); float slope=normalize(vN).y;
       float n1=vnoise(p*.9),n2=vnoise(p*4.), away=distance(cameraPosition,vW), near=smoothstep(60.,12.,away);
       vec3 N=normalize(vN), eye=normalize(cameraPosition-vW);
@@ -511,6 +512,9 @@ export function makeCaves(coarse = false) {
       text.push(put(uvFor(new THREE.PlaneGeometry(0.72, 0.58), n).rotateY(Math.PI).translate(0.5, 0, 0.074).rotateZ(slant), c, px, y, pz, dir));
     });
   }
+  // The carving hangs on the post of the cave you wake in, turned to face you.
+  const plaque = makePlaque(); group.add(plaque.group);
+  const hang = c => { const ry = -0.95, [x, z] = toWorld(c, 6.6 + Math.sin(ry) * 0.135, 17.2 + Math.cos(ry) * 0.135), [wx, wz] = toWorld(c, 6.6, 17.2); plaque.group.position.set(x, heightAt(wx, wz) + 1.12, z); plaque.group.rotation.set(0, c.yaw + ry, 0.03); };
   const slab = new THREE.Mesh(merge(slabs), toon({ color: '#857b6e' }, { tex: [[0, 0.33, 0.7, 0.85]] }));
   const board = new THREE.Mesh(merge(wood), signMat());
   slab.castShadow = board.castShadow = slab.receiveShadow = board.receiveShadow = true;
@@ -518,11 +522,7 @@ export function makeCaves(coarse = false) {
   group.add(slab, board, new THREE.Mesh(merge(digits), ink('#fff1cf', 0.55)), new THREE.Mesh(merge(text), ink('#fff6df', 0.4)));
 
   // ---------- the pits ----------
-  const shaftMat = new THREE.ShaderMaterial({ side: THREE.BackSide, uniforms: G,
-    vertexShader: 'varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: `${NOISE} uniform float uTime; varying vec3 p; void main(){ vec3 r=vec3(normalize(p.xz)*4.,p.y*.7); float n=vnoise3(r.xzy)*.6+vnoise3(r.xzy*2.7)*.4;
-      vec3 c=mix(vec3(.02,.03,.05),vec3(.12,.145,.18),n)*exp(p.y*.2); c+=vec3(.05,.16,.28)*smoothstep(.62,.8,vnoise3(vec3(normalize(p.xz)*2.,p.y*.25+uTime*1.4)))*exp(p.y*.07)*.6; gl_FragColor=vec4(c,1.); }` });
-  const shafts = [0, 1].map(() => { const s = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 3.4, 60, 28, 20, true).translate(0, -30, 0), shaftMat); group.add(s); return s; });
+  const pits = makePits(coarse), shafts = pits.shafts; group.add(pits.group);
 
   const setAttr = (mesh, f) => { const a = mesh.geometry.attributes.aLit; for (let i = 0; i < a.count; i++) a.array[i] = f(i); a.needsUpdate = true; };
   let dirty = true;
@@ -533,13 +533,14 @@ export function makeCaves(coarse = false) {
       const x = cv.getContext('2d'); x.clearRect(0, 0, 640, 512); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '700 92px "Atkinson Hyperlegible", sans-serif';
       for (let i = 0; i < 20; i++) x.fillText(rules.label(i), (i % 5) * 128 + 64, Math.floor(i / 5) * 128 + 68);
       tex.needsUpdate = true;
-      let k = 0;
+      let k = 0; pits.close(); hang(CAVES[rules.start]);
       CAVES.forEach((c, i) => {
         target[i] = lit[i] = 0; veilTarget[i] = veil[i] = 1;
         if (rules.hz[i] === 'pit') { const [px, pz] = toWorld(c, 0, -1); groundUniforms.uPits.value[k].set(px, pz, 4.4, 0); shafts[k].position.set(px, c.y - 0.02, pz); k++; }
       });
       dirty = true;
     },
+    pits, plaque,
     glow(i, k) { target[i] = k; dirty = true; },
     explore(i) { target[i] = 1; veilTarget[i] = 0; dirty = true; },
     unveil(i) { veilTarget[i] = 0; dirty = true; },

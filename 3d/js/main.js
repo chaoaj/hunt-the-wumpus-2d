@@ -6,6 +6,7 @@ import { Rules, ADJ, WARN } from './rules.js';
 import { CAVES, heightAt, toWorld, trail, paintAt, DIRT, solidsNear } from './world.js';
 import { makeMaps, makeGround, makeLake, makeGrass, makeTrees, makeBoulders, makeCaves, groundUniforms } from './land.js';
 import { makeSky } from './sky.js';
+import { makeEgg } from './egg.js';
 import { makePost } from './post.js';
 import { makeTextures } from './textures.js';
 import { Hero, Wumpus, Bats, Puffs, indoor } from './actors.js';
@@ -48,7 +49,7 @@ async function build() {
   await step('Planting the woods…', () => { scene.add(makeTrees(PHONE), makeBoulders()); grass = makeGrass(1); scene.add(grass); });
   await step('Carving the caves…', () => { caves = makeCaves(PHONE); scene.add(caves.group); });
   await step('Waking the wumpus…', () => {
-    sky = makeSky(scene); post = makePost(renderer); hero = new Hero(scene); wumpus = new Wumpus(scene); bats = new Bats(scene); puffs = new Puffs(scene); archery = new Archery(scene, player, camera);
+    sky = makeSky(scene); post = makePost(renderer); hero = new Hero(scene); wumpus = new Wumpus(scene, PHONE); bats = new Bats(scene, PHONE); puffs = new Puffs(scene); egg = makeEgg(renderer, wumpus, caves.plaque); archery = new Archery(scene, player, camera);
     connect();
   });
   try { await document.fonts.load('700 92px "Atkinson Hyperlegible"'); await document.fonts.load('40px "Pirata One"'); } catch { /* fall back to system fonts */ }
@@ -79,7 +80,7 @@ function applyOptions() {
 
 // ---------- STATE ----------
 let state = 'title';                 // title | play | scene | over
-let paused = false, hour = 16.6, hourTo = null, cine = null, inside = -1, near = -1, beast = null, chaseRest = 0, edgeSaid = 0, tip = 0, introT = 0;
+let egg, flail = 0, paused = false, hour = 16.6, hourTo = null, cine = null, inside = -1, near = -1, beast = null, chaseRest = 0, edgeSaid = 0, tip = 0, introT = 0;
 const LOOK = new V3(), EYE = new V3(), t1 = new V3(), t2 = new V3();
 
 function newHunt() {
@@ -115,14 +116,24 @@ function eaten(c, n) {
   }, () => finish('lost', 'The wumpus ate you', `You walked into cave ${n}, and he was home.`));
 }
 function fallIn(c, n) {
-  caves.unveil(c.i); const k = groundUniforms.uPits.value.find(p => Math.hypot(p.x - c.x, p.y - c.z) < 4); k.z = 0.01; const [hx, hz] = toWorld(c, 0, -1);
-  player.hole = { x: hx, z: hz, r: 4.2 }; rules.known.set(c.i, 'pit'); hud.say([`You walk into cave ${n}.`, 'The floor gives way!'], 4); sound.cold(); player.shake = 0.9;
-  const from = player.pos.clone();
-  play(4, (t, dt) => {
-    k.z = lerp(0.01, 4.4, smooth(0.2, 1.0, t)); if (t < 0.9) { if (Math.random() < 0.5) puffs.burst(t1.set(hx + (Math.random() - 0.5) * 7, c.y, hz + (Math.random() - 0.5) * 7), 2, 1.5, 0.7, 1.2, [0.24, 0.2, 0.17]); }
-    const g = smooth(0.35, 0.95, t); player.pos.x = lerp(from.x, hx, g); player.pos.z = lerp(from.z, hz, g); if (t > 0.8) { if (cine.last <= 0.8) sound.fall(); const f = t - 0.8; player.pos.y = c.y - 7.5 * f * f; player.grounded = false; }
-    const [ex, ez] = toWorld(c, 1.4, 4.6); EYE.set(ex, c.y + 3.1, ez); LOOK.copy(player.pos); LOOK.y = Math.max(LOOK.y + 1, c.y - 14); aimCamera(EYE, LOOK, 7, dt); post.u.fade.value = smooth(2.5, 3.6, t);
-  }, () => finish('lost', 'You fell into a bottomless pit', `Cave ${n} had no floor. You are still falling.`));
+  caves.unveil(c.i); caves.glow(c.i, 0.55); const k = groundUniforms.uPits.value.find(p => Math.hypot(p.x - c.x, p.y - c.z) < 4), [hx, hz] = toWorld(c, 0, -1), pits = caves.pits, calm = options.calm; k.z = 0.01; pits.open(hx, c.y, hz);
+  player.hole = { x: hx, z: hz, r: 4.2 }; rules.known.set(c.i, 'pit'); hud.say([`You walk into cave ${n}.`, 'The floor gives way!'], 4); sound.cold(); player.shake = 0.5;
+  const from = player.pos.clone(), DROP = 0.95, TOP = 25, soon = TOP / 10.5, off = new V3(), end = calm ? 2.8 : 6.6;
+  play(end, (t, dt) => {
+    const hit = at => cine.last < at && t >= at; if (t > 0.12) k.z = 4.45;                      // from here the floor is loose slabs, still sitting in place
+    if (hit(0.15)) { sound.stomp(0.5); player.shake = 0.6; } if (hit(0.5)) { sound.stomp(0.75); player.shake = 0.9; } if (hit(DROP)) { sound.stomp(1); sound.fall(); player.shake = 1.3; }
+    if (t > 0.15 && t < 1.7 && Math.random() < 0.55) puffs.burst(t1.set(hx + (Math.random() - 0.5) * 8, c.y - Math.max(0, t - 1) * 4, hz + (Math.random() - 0.5) * 8), 2, 1.5, 0.6, 1.3, [0.24, 0.2, 0.17]);
+    // He drops with the middle slab, and stops gaining speed after a couple of seconds.
+    const g = smooth(0.1, 0.8, t), f = Math.max(0, t - DROP), P = player.pos; P.x = lerp(from.x, hx, g); P.z = lerp(from.z, hz, g); P.y = c.y - (f < soon ? 5.25 * f * f : 5.25 * soon * soon + TOP * (f - soon)); player.grounded = f <= 0; player.vel.y = -Math.min(TOP, 10.5 * f); flail = smooth(0.05, 0.5, f);
+    if (f > 0.7 && !calm) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, d = 1.5 + Math.random() * 2; puffs.add(t1.set(hx + Math.cos(a) * d, P.y - 6 - Math.random() * 6, hz + Math.sin(a) * d), t2.set(0, 0, 0), 0.05 + Math.random() * 0.07, 1.6, [0.55, 0.75, 0.8], 0); }
+    pits.update(t, camera);
+    // The camera watches from the edge, dives after him, then drops past him to look back up at the shrinking way out.
+    const dive = calm ? 0 : smooth(DROP + 0.1, DROP + 1.0, t), pass = smooth(2.7, 3.9, t), sink = smooth(3.9, 6.4, t);
+    const rel = (x, y, z) => { const [ax, az] = toWorld(c, x, z); return off.set(ax - c.x, y, az - c.z); };
+    rel(lerp(lerp(1.0, -1.0, pass), -0.4, sink) + 2.3 * Math.sin(Math.PI * pass), lerp(lerp(3.9, -2.9, pass), -6.0, sink), lerp(lerp(2.0, -1.7, pass), -0.9, sink)).add(P); const [ex, ez] = toWorld(c, 1.5, 4.3); EYE.set(ex, c.y + 3.0, ez).lerp(off, dive);
+    LOOK.copy(P); LOOK.y += lerp(1, 0.75, dive); if (calm) LOOK.y = Math.max(LOOK.y, c.y - 9); aimCamera(EYE, LOOK, t < DROP + 0.15 ? 7 : lerp(9, 50, smooth(DROP + 0.15, DROP + 0.9, t)) + (dive >= 1 ? 9 : 0), dt);
+    post.u.fade.value = calm ? smooth(1.5, 2.5, t) : smooth(5.2, 6.4, t);
+  }, () => { flail = 0; finish('lost', 'You fell into a bottomless pit', `Cave ${n} had no floor. You are still falling.`); });
 }
 function carried(c, n, to) {
   caves.unveil(c.i); caves.glow(c.i, 0.42); const d = CAVES[to], [mx, mz] = toWorld(c, 0, 14), [ex, ez] = toWorld(d, 0, 20), m = rules.label(to), start = player.pos.clone();
@@ -277,7 +288,7 @@ document.querySelectorAll('dialog').forEach(d => {
   d.addEventListener('close', () => { if (!anyOpen()) { if (state === 'over') openDialog('end'); else resume(); } });
   d.addEventListener('cancel', e => { if (d.id === 'end') e.preventDefault(); });
   // The key that opened a panel closes it too.
-  d.addEventListener('keydown', e => { if (e.target.matches('input,select')) return; const k = { map: 'KeyM', help: 'KeyH', pause: 'KeyP' }[d.id]; if (e.code === k) { e.preventDefault(); d.close(); } if (d.id === 'end' && e.code === 'KeyN') again(); });
+  d.addEventListener('keydown', e => { if (e.target.matches('input,select')) return; const k = { map: 'KeyM', help: 'KeyH', pause: 'KeyP', stereo: 'KeyX' }[d.id]; if (e.code === k) { e.preventDefault(); d.close(); } if (d.id === 'end' && e.code === 'KeyN') again(); });
 });
 function again() { state = 'play'; paused = false; document.querySelectorAll('dialog[open]').forEach(d => d.close()); newHunt(); }
 $('again').onclick = again; $('restart').onclick = again;
@@ -294,12 +305,20 @@ document.querySelectorAll('[data-full]').forEach(b => { b.hidden = !canFull || !
 
 // ---------- EACH FRAME ----------
 function takeInput(dt) {
+  if (input.hit('cancel') && atCarving()) return lookCloser();
   if (input.hit('pause')) return openDialog('pause'); if (input.hit('map')) return openDialog('map'); if (input.hit('help')) return openDialog('help');
   if (input.hit('repeat')) { const i = inside >= 0 ? inside : near; hud.say(i >= 0 && rules.visited.has(i) ? [inside >= 0 ? '' : `Last sensed in cave ${rules.label(i)}:`, ...(rules.senses.get(i) || []).map(k => WARN[k]), (rules.senses.get(i) || []).length ? '' : 'All is quiet.'] : 'You sense nothing out here. Step into a cave.'); }
   if (input.hit('time')) { const hours = [6.6, 10.5, 16.6, 18.5, 22.5], k = hours.findIndex(n => n > hour + 0.3); hourTo = k < 0 ? hours[0] + 24 : hours[k]; hud.say(['Sunrise.', 'Morning.', 'Golden hour.', 'Sunset.', 'Night.'][Math.max(k, 0)], 2); }
   if (input.hit('mute')) { options.vol = options.vol > 0 ? 0 : 0.7; applyOptions(); hud.say(options.vol > 0 ? 'Sound on.' : 'Sound off.', 2); }
   for (let k = 0; k < 3; k++) if (input.hit(`trail${k + 1}`)) walkTrail(k);
 }
+// The carving on the first signpost. Click or tap it, or press X beside it.
+const atCarving = () => state === 'play' && !player.aiming && egg.near(player.pos) < 4.2;
+function lookCloser() { openDialog('stereo'); $('stereoshow').textContent = 'One moment…'; setTimeout(() => egg.ready(), 40); }
+const onCarving = (x, y) => state === 'play' && !paused && !player.aiming && egg.near(player.pos) < 9 && egg.hit(camera, x, y);
+addEventListener('mousedown', e => { if (e.target === canvas && e.button === 0 && !input.touch && (input.locked ? onCarving(0, 0) : onCarving(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2))) { e.preventDefault(); e.stopImmediatePropagation(); lookCloser(); } }, true);
+let tap = null; addEventListener('pointerdown', e => { tap = e.pointerType !== 'mouse' && e.target.id === 'touch' ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null; }, true);
+addEventListener('pointerup', e => { if (tap && e.timeStamp - tap.t < 400 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 14 && onCarving(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) lookCloser(); tap = null; }, true);
 // The cave whose front step you are nearest to, or -1 out in the open.
 function besideCave() { let best = -1, bd = 24; for (const c of CAVES) { const [x, z] = toWorld(c, 0, 13), d = Math.hypot(x - player.pos.x, z - player.pos.z); if (d < bd) { bd = d; best = c.i; } } return best; }
 function walkTrail(k) {
@@ -310,6 +329,7 @@ function walkTrail(k) {
   player.route = { pts, i, face: CAVES[j].yaw + Math.PI, done: ok => { if (ok) player.settleYaw = CAVES[j].yaw + Math.PI; hud.say(ok ? `You are outside cave ${goal}.` : 'Something is in the way.', 3); } };
 }
 function hints() {
+  if (atCarving()) return hud.hint(input.touch ? 'Something is carved here. <b>Tap</b> it to look closer' : `Something is carved here. ${input.pad ? '' : 'Click it, or press '}<kbd>X</kbd> to look closer`);
   if (input.pad) return hud.hint(player.aiming ? (archery.lock ? 'Hold <kbd>RT</kbd>, let go to shoot. <kbd>RB</kbd> next target. <kbd>X</kbd> put away' : '<kbd>RB</kbd> locks on. Hold <kbd>RT</kbd>, let go to shoot. <kbd>X</kbd> put away')
     : tip < 9 ? '<kbd>Left stick</kbd> walk. Hold <kbd>B</kbd> to run. <kbd>A</kbd> jump, hold to glide' : tip < 22 ? 'Hold <kbd>LT</kbd> to aim and lock on, then <kbd>RT</kbd> to shoot' : tip < 32 ? '<kbd>D-pad</kbd> follows a trail. <kbd>Y</kbd> map. <kbd>Start</kbd> pause' : '');
   if (input.touch) return hud.hint(player.aiming ? (archery.lock ? '<b>Tap</b> Shoot, or <b>hold</b> it and let go' : 'Drag to aim. <b>Lock on</b> does it for you')
@@ -321,7 +341,7 @@ function hints() {
 function update(dt) {
   G.uTime.value += dt; if (hourTo !== null) { hour = Math.min(hour + dt * 2.6, hourTo); if (hour >= hourTo) hourTo = null; } else if (options.clock) hour += dt / 45; if (hour >= 24) { hour -= 24; if (hourTo !== null) hourTo -= 24; } sky.setTime(hour);
   edgeSaid -= dt;
-  if (state === 'title') { flyover(dt); return; }
+  if (state === 'title') { flyover(dt); return; } sky.escort.hide();
   if (state === 'play') {
     tip += dt; touch.update(dt, player.aiming, !!archery.lock, archery.draw); takeInput(dt); if (paused) return;
     archery.update(dt, input, true); if (!archery.lock) player.look(dt, input);
@@ -336,9 +356,9 @@ function update(dt) {
     hints();
   } else if (state === 'scene') { cine.last = cine.t; cine.t += dt; const s = cine; s.fn(s.t, dt); archery.fly(dt); if (s.t >= s.seconds && cine === s) { cine = null; s.done(); } }
   indoor.value = damp(indoor.value, inside >= 0 ? 1 : 0, 4, dt); post.u.hurt.value = damp(post.u.hurt.value, 0, 1.6, dt); post.u.focus.value = player.aim * 0.8; post.u.expo.value = lerp(1, 1.28, indoor.value);
-  hero.update(dt, { pos: player.pos, yaw: player.yaw, speed: state === 'play' ? player.speed : 0, vy: player.vel.y, indoors: inside >= 0, ...heading(), grounded: player.grounded, gliding: player.gliding, aiming: player.aiming, draw: archery.draw, hasArrow: rules.arrows > 0, pitch: player.camPitch });
+  hero.update(dt, { pos: player.pos, yaw: player.yaw, speed: state === 'play' ? player.speed : 0, vy: player.vel.y, indoors: inside >= 0, ...heading(), grounded: player.grounded, gliding: player.gliding, aiming: player.aiming, draw: archery.draw, hasArrow: rules.arrows > 0, pitch: player.camPitch, flail });
   wumpus.update(dt); if (burst) { burst.t += dt; bats.update(dt, burst.at, 0.7, smooth(0.25, 2.6, burst.t)); if (burst.t > 2.7) { burst = null; bats.stop(); } } if (flyOff > 0) { flyOff -= dt; bats.update(dt, flyAt, 0.9, smooth(1.6, 0, flyOff)); if (flyOff <= 0) bats.stop(); }
-  puffs.update(dt); caves.update(dt); G.uPlayer.value.copy(player.pos); sky.follow(state === 'scene' ? LOOK : player.pos); sound.update(clamp((camera.position.y - 6) / 45), indoor.value, !!beast);
+  puffs.update(dt); caves.update(dt); caves.pits.near(camera.position); G.uPlayer.value.copy(player.pos); sky.follow(state === 'scene' ? LOOK : player.pos); sound.update(clamp((camera.position.y - 6) / 45), indoor.value, !!beast, state === 'play' && near >= 0 ? rules.senses.get(near) : []);
   $('hud').classList.toggle('cinema', state !== 'play'); hud.touch = input.touch; hud.pad = input.pad; hud.tick(dt); hud.place(near, inside >= 0); hud.targeting(player, archery, camera); hud.stamina(player.stamina, player.tired); hud.beast(beast, player); hud.names(options.names, camera, caves);
   if ((miniT -= dt) <= 0) { miniT = 0.08; hud.draw($('mini'), player, false, beast); }
 }
@@ -347,7 +367,7 @@ function heading() { const v = player.vel, m = Math.hypot(v.x, v.z); if (m < 0.3
 let miniT = 0;
 // The title screen: a slow flight over the valley.
 function flyover(dt) {
-  introT += options.calm ? 0 : dt * 0.028; const a = introT + 0.55, r = 118; EYE.set(Math.cos(a) * r, 0, Math.sin(a) * r); EYE.y = heightAt(EYE.x, EYE.z) + 17; const b = a + 1.15; LOOK.set(Math.cos(b) * 60, 9, Math.sin(b) * 60); camera.position.copy(EYE); camera.lookAt(LOOK); const fov = widen(50, camera.aspect); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(); caves.update(dt); sky.follow(t1.lerpVectors(EYE, LOOK, 0.4)); G.uPlayer.value.set(0, -99, 0);
+  introT += options.calm ? 0 : dt * 0.028; const a = introT + 0.55, r = 118; EYE.set(Math.cos(a) * r, 0, Math.sin(a) * r); EYE.y = heightAt(EYE.x, EYE.z) + 17; const b = a + 1.15; LOOK.set(Math.cos(b) * 60, 9, Math.sin(b) * 60); camera.position.copy(EYE); camera.lookAt(LOOK); const fov = widen(50, camera.aspect); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(); if (options.calm) sky.escort.hide(); else sky.escort.ride(camera, t2.set(-Math.sin(a), 0, Math.cos(a))); caves.update(dt); sky.follow(t1.lerpVectors(EYE, LOOK, 0.4)); G.uPlayer.value.set(0, -99, 0);
 }
 let last = 0, frameNo = 0;
 function frame(now) {

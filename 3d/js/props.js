@@ -77,8 +77,15 @@ export function signPost(seed, boards, coarse) {
   for (let k = 0; k < 7; k++) { const a = k / 7 * 6.2832 + r() * 0.5, s = 0.10 + r() * 0.10, d = 0.20 + s * 0.6, b = new THREE.IcosahedronGeometry(1, coarse ? 0 : 1), q = b.attributes.position; for (let i = 0; i < q.count; i++) { const X = q.getX(i), Y = q.getY(i), Z = q.getZ(i), n = 1 + 0.16 * Math.sin(X * 3.1 + k) + 0.14 * Math.sin(Z * 4.3 + Y * 2 + k * 2); q.setXYZ(i, X * n, Y * n * 0.72, Z * n); } b.scale(s, s, s).rotateY(r() * 6).translate(Math.cos(a) * d, 0.02, Math.sin(a) * d); b.computeVertexNormals(); out.push(tag(b, STONE)); }
   return out;
 }
+// A small square plaque for the hidden extra: a sawn board with four nails, and a face to draw on.
+export function makePlaque() {
+  const r = rng(77), pts = [], half = 0.33; [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y], i, all) => { const [u, v] = all[(i + 1) % 4]; for (let k = 0; k < 7; k++) { const t = k / 7; pts.push(new THREE.Vector2((x + (u - x) * t) * half + (r() - 0.5) * 0.014, (y + (v - y) * t) * half + (r() - 0.5) * 0.014)); } });
+  const board = tag(new THREE.ExtrudeGeometry(new THREE.Shape(pts), { depth: 0.036, bevelEnabled: true, bevelThickness: 0.010, bevelSize: 0.010, bevelSegments: 2 }), WOOD, (x, y) => [x + 90.4, y * 0.7]), group = new THREE.Group(), mat = signMat(), add = g => { const m = new THREE.Mesh(g, mat); m.castShadow = m.receiveShadow = true; group.add(m); };
+  add(board); for (const x of [-1, 1]) for (const y of [-1, 1]) add(tag(new THREE.SphereGeometry(0.017, 8, 5, 0, 6.2832, 0, 1.5708).rotateX(Math.PI / 2).scale(1, 1, 0.6).translate(x * 0.285, y * 0.285, 0.046), IRON));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.60, 0.60).translate(0, 0, 0.0475), toon({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }, { fLight: 'outgoingLight=max(outgoingLight,diffuseColor.rgb*.30);' })); face.receiveShadow = true; group.add(face); return { group, face };
+}
 export const signMat = () => toon({ side: THREE.DoubleSide }, {
-  relief: 'world', shine: 0.10,
+  relief: 'world',      // no shine: old, dry wood is matt
   vPars: 'attribute vec3 aWood; varying vec3 vWd,vN; varying float vFoot;', vNormal: 'vN=objectNormal;', vPos: 'vWd=aWood; vFoot=position.y;',
   fPars: 'varying vec3 vWd,vN; varying float vFoot;',
   fColor: /* glsl */`
@@ -90,14 +97,19 @@ export const signMat = () => toon({ side: THREE.DoubleSide }, {
       float flow=g.y+vnoise(vec2(g.x*1.3,g.y*3.+seed))*.055+bend*.05*sign(kd.y), rings=vnoise(vec2(g.x*.9+seed,flow*62.)), fine=vnoise(vec2(g.x*5.,flow*230.));
       float split=smoothstep(.80,.90,vnoise(vec2(g.x*1.1+seed*3.,flow*21.)))*smoothstep(.35,.6,vnoise(vec2(g.x*2.3,seed+g.y*2.)));
       vec2 u=vec2(g.y*1.5,g.x*.42); vec4 t=tx(u,dFdx(u),dFdy(u),6.);
-      vec3 c=mix(vec3(.165,.088,.040),vec3(.37,.225,.115),rings*.65+fine*.35)*mix(1.,t.w*1.15,.45);
-      c=mix(c,vec3(.075,.036,.018),smoothstep(.055,.035,kn)*.85*(post?.8:1.)); c=mix(c,vec3(.10,.05,.025),smoothstep(.012,.0,abs(kn-.062))*.7);
+      vec3 c=mix(vec3(.078,.060,.046),vec3(.205,.168,.132),rings*.60+fine*.40)*mix(1.,t.w*1.15,.55);
+      c=mix(c,vec3(.040,.028,.020),smoothstep(.055,.035,kn)*.85*(post?.8:1.)); c=mix(c,vec3(.045,.032,.024),smoothstep(.012,.0,abs(kn-.062))*.7);
       // Weather: silvered where sun and rain reach, dark in the splits, damp and mossy near the ground.
-      float worn=smoothstep(.35,.75,vnoise(vW.xz*2.1+vW.y*1.7)*.6+max(N.y,0.)*.5+(post?.16:.02)); c=mix(c,vec3(.27,.245,.21)*(.65+.55*rings),worn*.55);
+      float blot=vnoise(vW.xz*2.1+vW.y*1.7), worn=smoothstep(.25,.70,blot*.75+max(N.y,0.)*.5+.12); c=mix(c,vec3(.185,.178,.168)*(.55+.70*rings+.25*fine),worn*.85);
+      c=mix(c,vec3(.150,.092,.050)*(.6+.7*rings),smoothstep(.62,.80,vnoise(vec2(g.x*2.1+seed,g.y*5.)))*.45);                      // patches where the old brown still shows
+      float check=smoothstep(.70,.80,vnoise(vec2(g.x*3.4+seed,flow*58.)))*smoothstep(.45,.65,vnoise(vec2(g.x*1.7+3.,g.y*7.+seed))); c*=1.-.55*check;      // fine drying cracks
+      if(!post){ float end=smoothstep(.10,.0,min(g.x-floor(g.x/3.+.2)*3.+.38,1.52-(g.x-floor(g.x/3.+.2)*3.)))+smoothstep(.05,.0,.25-abs(g.y)); c*=1.-.30*clamp(end,0.,1.)*(.5+fine); 
+        for(int i=0;i<2;i++){ vec2 nd=vec2(g.x-floor(g.x/3.+.2)*3.,g.y-(i==0?-.13:.13)); c=mix(c,vec3(.075,.035,.018),smoothstep(.035,.0,abs(nd.x+(fine-.5)*.02))*smoothstep(-.13,.0,nd.y)*smoothstep(.02,.0,nd.y)*.6); } }      // rust running down from the nails
       c*=1.-.72*split; if(post){ float damp=smoothstep(.75,.05,foot+vnoise(vW.xz*9.)*.3); c=mix(c,c*.55,damp); c=mix(c,mix(vec3(.07,.12,.025),vec3(.17,.23,.05),fine),smoothstep(.50,.72,vnoise3(vW*6.)+damp*.45-.12)*.85); }
-      else if(max(abs(N.x),abs(N.z))<.55) c=mix(c,vec3(.12,.16,.05),smoothstep(.5,.7,vnoise(vW.xz*14.))*step(0.,N.y)*.6);                // moss along the top edge
-      diffuseColor.rgb=c; relief=across*((rings-.5)*.42+(fine-.5)*.30+t.x*.5)-across*split*.5;
-    } else if(kind<2.5){ float ru=vnoise(vW.xy*160.+vW.z*90.); diffuseColor.rgb=mix(vec3(.10,.095,.09),vec3(.24,.10,.04),ru); }
-    else if(kind<3.5){ float tw=fract(vWd.x*7.+vW.y*38.); diffuseColor.rgb=vec3(.40,.31,.19)*(.45+.75*sin(tw*3.1416)); relief=vec3(0.,1.,0.)*(tw-.5)*.9; }
+      else if(max(abs(N.x),abs(N.z))<.55) c=mix(c,vec3(.10,.125,.055),smoothstep(.4,.7,vnoise(vW.xz*14.))*step(0.,N.y)*.6);                // moss along the top edge
+      { float li=smoothstep(.66,.74,vnoise3(vW*9.+seed))*smoothstep(.45,.62,vnoise3(vW*31.)); c=mix(c,vec3(.215,.235,.185),li*.7); }      // pale lichen
+      diffuseColor.rgb=c; relief=across*((rings-.5)*.55+(fine-.5)*.42+t.x*.6)-across*(split*.6+check*.35);
+    } else if(kind<2.5){ float ru=vnoise(vW.xy*160.+vW.z*90.); diffuseColor.rgb=mix(vec3(.055,.045,.040),vec3(.16,.065,.028),ru); }
+    else if(kind<3.5){ float tw=fract(vWd.x*7.+vW.y*38.); diffuseColor.rgb=vec3(.25,.215,.165)*(.45+.75*sin(tw*3.1416)); relief=vec3(0.,1.,0.)*(tw-.5)*.9; }
     else { vec2 R=rockTx(vW,N,.7,.9); diffuseColor.rgb=mix(vec3(.23,.21,.19),vec3(.40,.37,.33),vnoise(vW.xz*3.))*R.y; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.11,.17,.04),smoothstep(.5,.75,N.y*.5+vnoise(vW.xz*8.)*.5)*.7); }`,
 });

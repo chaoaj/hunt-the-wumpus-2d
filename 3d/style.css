@@ -69,6 +69,9 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
 @media (prefers-reduced-motion: reduce) { #mark.locked svg { animation: none; } #say { transition: none; } }
 @media (forced-colors: active) { .here, .quiver, #say, .hint, #mark p, .mini span { border: 1px solid CanvasText; } }
 
+#stereoview { display: block; max-width: 100%; width: auto; height: auto; max-height: 50vh; max-height: calc(100dvh - 310px); margin: 0 auto; border-radius: 8px; margin-bottom: 14px; background: #2b1a10; } #stereo p { max-width: none; }
+@media (max-height: 520px) and (orientation: landscape) { #stereoview { max-height: calc(100dvh - 150px); } #stereo h2 { display: none; } #stereo p { font-size: 14px; line-height: 1.3; margin-bottom: 8px; max-width: none; } }
+
 /* ---------- touch ---------- */
 .ontouch, #touch, #stick { display: none; } .touch .ontouch { display: block; } .touch #touch { display: block; position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
 .touch #hud, .touch #view { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }

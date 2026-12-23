@@ -74,12 +74,12 @@ export function makeSky(scene) {
   }));
   motes.frustumCulled = false; motes.renderOrder = 5; scene.add(motes);
 
-  scene.add(makeBirds());
+  const birds = makeBirds(); scene.add(birds.group);
 
   const col = (c, a, b, t) => c.setRGB(lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t));
   const light = new THREE.Vector3();
   return {
-    sun, dome,
+    sun, dome, escort: birds.escort,
     setTime(h) {
       h = ((h % 24) + 24) % 24;
       let k = 0; while (DAY[k + 1][0] <= h) k++;

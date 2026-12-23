@@ -125,9 +125,28 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 ## How the scenery works
 
 - **Mountains.** `raw()` in `js/world.js` gives the height of any point, from the lake to the peaks. The valley and the mountains are separate meshes built from that one function, so they meet without a gap or an overlap.
-- **Birds.** `js/birds.js` gives each bird a path. The shader compares where it was, is and will be to find its heading and how far to bank. Geese fly in two Vs, hawks circle and mostly glide, and swallows skim the lake.
+- **Birds.** `js/birds.js` gives each bird a path. The shader compares where it was, is and will be to find its heading and how far to bank. Geese fly in two Vs, hawks circle and mostly glide, and swallows skim the lake. The feathers are drawn by the shader, row by row. Two hawks and a skein of geese fly beside the camera on the title screen, unless reduced motion is on.
+- **Pits.** The floor is cut into slabs by giving each point to its nearest seed (a Voronoi pattern). The slabs let go from the middle outwards and fall with you down a shaft carved from 3D noise. With reduced motion on, the camera stays at the top and the scene fades early.
 - **Crystals.** The shader follows your line of sight a short way into the stone and adds up the cracks and cloudy patches it meets, so they seem to sit inside.
 - **Signposts.** Each vertex knows its place along and across the grain, so the wood lines follow the plank and bend round knots.
+
+## What you can hear
+
+`js/audio.js` plays a 12-measure theme. Once you have explored a cave, these cues play while you are in it or beside it, if a danger is one trail away:
+
+| Danger | Cue |
+| --- | --- |
+| Bottomless pit | Hollow wind in the background, like air across a bottle |
+| Wumpus | A dank low hum, and a slithering low run every 3 measures |
+| Super bats | A fluttering high figure every 4 measures, darting from side to side |
+
+The cues repeat what the cave panel says, so you never need sound to play.
+
+## A hidden extra
+
+The signpost where you wake up has a wood-burned carving on it. Click or tap it, or press X beside it, to open a stereogram.
+
+`js/egg.js` photographs the 3D wumpus as a height map, then builds the picture from that. Each point on his shape makes two pixels in the fur match, and the closer together they are, the nearer the point looks. **Show the hidden shape** reveals it for anyone who can't see stereograms, and the picture has a text description.
 
 ## Accessibility
 
@@ -148,16 +167,20 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 | `js/land.js` | Ground, mountains, lake, grass, trees, rocks and caves |
 | `js/props.js` | Crystals and signposts |
 | `js/birds.js` | Geese, hawks and swallows |
+| `js/pit.js` | The pits: the shaft, the breaking floor and everything that falls |
 | `js/materials.js` | Shared cel shading, haze and cloud shadows |
 | `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood, sand, knit and quilting textures, painted by the graphics card at start-up |
 | `js/sky.js`, `js/post.js` | Sky and time of day. Contact shading, glow, light shafts and colour |
-| `js/face.js` | The ranger's sculpted face, eyes, hair and goatee |
+| `js/face.js` | The ranger's sculpted face, eyes, hair and beard |
 | `js/actors.js` | The ranger, the wumpus, the bats and dust |
+| `js/beast.js` | The wumpus's body, face and teeth, sculpted from blended shapes and fitted to his joints |
+| `js/bat.js` | The super bats: fur, faces, and wings with finger bones |
 | `js/gait.js` | How legs walk and run |
 | `js/player.js`, `js/input.js` | Movement, camera, keyboard and mouse |
 | `js/touch.js`, `js/pad.js` | Touch controls, game controllers |
 | `js/aim.js` | Targeting and arrows |
 | `js/hud.js`, `js/audio.js` | Screen display and maps. Sound, made with Web Audio |
+| `js/egg.js` | The carving on the first signpost, and what it hides |
 | `js/main.js` | The frame loop and the story: entering caves, winning and losing |
 
 To experiment, open the browser console. `wumpus.hour(22)` makes it night, `wumpus.rules.hz` shows what is in each cave, and `wumpus.stats()` shows the frame time.

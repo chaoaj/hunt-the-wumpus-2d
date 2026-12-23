@@ -6,6 +6,8 @@ import { tube, merge } from './land.js';
 import { clamp, damp, lerp, rng, smooth } from './util.js';
 import { heightAt } from './world.js';
 import { makeFace } from './face.js';
+import { FLY, batFur, batShape } from './bat.js';
+import { SPREAD, dentition, tongue, sculptBody, face, mandible, palm, sole } from './beast.js';
 import { stride, step, reachLeg } from './gait.js';
 
 const V3 = THREE.Vector3, Q = THREE.Quaternion, DOWN = new V3(0, -1, 0);
@@ -181,6 +183,7 @@ export class Hero {
     // Knees soak up a landing.
     if (s.grounded && !this.stood) this.dip = clamp(-(this.fallSpeed || 0) * 0.018, 0.03, 0.24); this.stood = s.grounded; if (!s.grounded) this.fallSpeed = s.vy || 0; this.dip = damp(this.dip, 0, 7, dt);
     this.group.position.copy(s.pos); this.group.rotation.set(0, s.yaw, clamp(this.bank, -0.2, 0.2) * (1 - air));
+    const fl = s.flail || 0; if (fl) { this.group.rotation.x = -fl * (0.75 + Math.sin(this.t * 1.7) * 0.22); this.group.rotation.z = fl * Math.sin(this.t * 1.3) * 0.28; this.group.rotation.y += fl * Math.sin(this.t * 0.8) * 0.5; }      // tipped back, falling out of control
     // Walking, the body rides highest as it passes over the planted foot. Running, that's where it sinks lowest.
     const mid = Math.cos((beat - g.planted * Math.PI) * 2), left = Math.cos(beat - g.planted * Math.PI), ground = (1 - air);
     this.hips.position.set(left * lerp(0.028, 0.012, g.run) * mv * ground, 0.925 - 0.036 * mv - 0.034 * mv * g.run - 0.02 * g.fast * mv + mid * lerp(0.018, -0.042, g.run) * mv * ground - a * 0.05 - this.dip + idle * 0.3, 0);
@@ -200,6 +203,7 @@ export class Hero {
       leg.up.rotation.set(up, 0, lerp(bend.side, sgn * 0.04, air)); leg.lo.rotation.x = lo; leg.foot.rotation.x = lerp(clamp(flat - up - lo - this.hips.rotation.x, -0.9, 1.0), 0.45, air);
     };
     legs(this.legL, 0, 1); legs(this.legR, 0.5, -1);
+    if (fl) [this.legL, this.legR].forEach((l, i) => { const w = this.t * 6.2 + i * 2.9; l.up.rotation.x = lerp(l.up.rotation.x, -0.55 + Math.sin(w) * 0.55, fl); l.up.rotation.z += fl * (i ? -0.22 : 0.22); l.lo.rotation.x = lerp(l.lo.rotation.x, 0.75 + Math.sin(w + 1.1) * 0.5, fl); });      // kicking
     // Push the skirt out in front of, and behind, whichever thigh is under it.
     this.expression(this.t);
     const sk = this.skirt, rest = this.skirtRest, uL = this.legL.up.rotation.x, uR = this.legR.up.rotation.x;
@@ -234,6 +238,7 @@ export class Hero {
       this.group.updateMatrixWorld(); this.point(this.armR.up, dir.set(-0.55, 0.1 - D.y * 0.7, lerp(0.75, -0.55, pull)), a); this.group.updateMatrixWorld(); this.point(this.armR.lo, dir.set(lerp(0.4, 0.62, pull), 0.12 + D.y * 0.6, lerp(1, 0.75, pull)), a);
     }
     this.group.updateMatrixWorld();
+    if (fl) [this.armL, this.armR].forEach((m, i) => { const w = this.t * 7.1 + i * 2.3; m.up.rotation.set(lerp(m.up.rotation.x, -1.55 + Math.sin(w) * 0.75, fl), 0, lerp(m.up.rotation.z, (i ? -1 : 1) * (0.85 + Math.cos(w) * 0.35), fl)); m.lo.rotation.x = lerp(m.lo.rotation.x, -0.55 + Math.sin(w + 1) * 0.4, fl); });      // clutching at the air
     this.drape(); this.cloth(dt, s);
   }
 
@@ -302,14 +307,9 @@ function shape(w, h, f) {
   for (const j of [0, h]) { tmp.set(0, 0, 0); for (let i = 0; i < W; i++) tmp.add(dir.fromBufferAttribute(n, j * W + i)); tmp.normalize(); for (let i = 0; i < W; i++) n.setXYZ(j * W + i, tmp.x, tmp.y, tmp.z); }
   return g;
 }
-// One length of arm or leg, hanging down from its joint, with a bulge of muscle.
-const bone = (r1, r2, len, bulge = 0.12) => shape(20, 16, (x, y, z) => {
-  const t = (1 - y) / 2, c = Math.hypot(x, z), k = c > 1e-4 ? c ** 0.42 / c : 0, r = lerp(r1, r2, t) * (1 + bulge * Math.sin(Math.PI * t)); return [x * k * r, r1 * 0.45 - t * (len + r1 * 0.45 + r2 * 0.4), z * k * r];
-});
-
 // A giant sasquatch, about five metres tall: hunched, crested, long in the arm and very big in the foot.
 export class Wumpus {
-  constructor(scene) {
+  constructor(scene, coarse = false) {
     const g = this.group = new THREE.Group(); scene.add(g); g.visible = false;
     // Shell fur: 26 copies of a shape, each a little bigger, with only the hair tips drawn on the outer ones.
     const fur = (geom, len, color = '#67503f', trim = '1.', droop = 0.6) => {
@@ -317,58 +317,57 @@ export class Wumpus {
       for (let i = 0; i < N; i++) { const c = geom.clone(); c.setAttribute('aShell', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count).fill(i / (N - 1)), 1)); c.deleteAttribute('uv'); shells.push(c); }
       return toonFur(merge(shells), len, color, '#17110d', trim, droop, { uIndoor: indoor });
     };
-    const LINED = { tex: [[L.leather, 1.5, 0.30, 0.40], [L.folds, 0.9, 0.35, 0.45]], shine: 0.14 }, hide = skin('#6b5448', {}, LINED), dark = skin('#41322b', {}, LINED), nail = skin('#2a211c', {}, HORN), ivory = skin('#f0e0bc', {}, HORN), gum = skin('#7a2420', {}, WET);
+    const LINED = { tex: [[L.leather, 1.5, 0.30, 0.40], [L.folds, 0.9, 0.35, 0.45]], shine: 0.14 }, hide = toon({ color: '#5a463c' }, { ...LINED, vPars: 'varying vec3 vL;', vPos: 'vL=position;', fPars: 'varying vec3 vL; uniform float uIndoor;', uniforms: { uIndoor: indoor },
+      fColor: 'float mo=vnoise3(vL*7.), pore=vnoise3(vL*46.), crease=vnoise3(vL*vec3(9.,34.,9.)); diffuseColor.rgb*=mix(.62,1.22,mo)*(.86+.28*pore)*(.80+.30*smoothstep(.25,.6,crease));', fLight: 'outgoingLight*=mix(1.,.55,uIndoor); outgoingLight+=diffuseColor.rgb*vec3(.3,.8,.7)*uIndoor*.35;' }), dark = skin('#41322b', {}, LINED), nail = skin('#2a211c', {}, HORN), gum = skin('#6a2422', {}, { tex: [[L.leather, 2.4, 0.35, 0.4]], shine: 0.35 });
 
     const hips = this.hips = joint(g, 0, 2.3, 0), torso = this.torso = joint(hips, 0, 0, 0);
-    // Barrel chest, huge sloping shoulders, thick waist.
-    torso.add(fur(shape(44, 34, (x, y, z) => {
-      const Y = y * 1.32 + 0.98, w = 0.98 + 0.52 * smooth(-0.35, 0.42, y) - 0.30 * smooth(0.55, 1, y), d = 0.84 + 0.20 * smooth(-0.5, 0.35, y), hump = z < 0 ? 0.24 * smooth(0, 0.7, y) : 0.10 * smooth(-0.1, 0.45, y) * smooth(0.95, 0.5, y);
-      return [x * w, Y - Math.abs(x) * smooth(0.3, 1, y) * 0.22, z * (d + hump) + smooth(0.2, 1, y) * 0.16];
-    }), 0.50, '#67503f', '(1.-.55*smoothstep(.45,.95,position.z)*smoothstep(.5,1.5,position.y))'));
-
     const neck = this.neck = joint(torso, 0, 2.12, 0.42), head = this.head = joint(neck, 0, 0.42, 0.22);
-    const bare = 'mix(1.,.04,smoothstep(.26,.44,position.z)*smoothstep(-.62,-.44,position.y)*smoothstep(.44,.30,position.y)*smoothstep(.50,.38,abs(position.x)))';
-    head.add(fur(shape(34, 28, (x, y, z) => {                       // the skull rises to a crest at the back
-      const up = Math.max(0, y), jaw = Math.max(0, -y); return [x * (0.60 - up * up * 0.30 + jaw * 0.02), y * (0.66 + up * 0.32), z * (0.60 - up * 0.10) - up * up * 0.26 + jaw * 0.08];
-    }), 0.27, '#594536', bare));
-    mesh(new THREE.SphereGeometry(1, 28, 20).scale(0.44, 0.50, 0.24), hide, head, 0, -0.10, 0.38);                 // face
+    const fine = coarse ? 0.034 : 0.022; mesh(face(fine), hide, head);
     for (const s of [-1, 1]) {
-      mesh(new THREE.SphereGeometry(1, 16, 12).scale(0.19, 0.15, 0.13), hide, head, s * 0.25, -0.11, 0.52);         // cheekbones
-      const eye = joint(head, s * 0.185, 0.055, 0.585); this.eyes = [...(this.eyes || []), eye];
-      mesh(new THREE.SphereGeometry(0.105, 14, 10).scale(1.15, 0.9, 0.6), skin('#150e0b', {}, METAL), eye);
-      mesh(new THREE.SphereGeometry(0.066, 14, 10).scale(1, 1, 0.6), toon({ color: '#ffa62e' }, { fLight: 'outgoingLight=max(outgoingLight,vec3(.95,.40,.05));' }), eye, 0, -0.012, 0.034);
-      mesh(new THREE.SphereGeometry(0.034, 10, 8).scale(1, 1.2, 0.6), skin('#0c0806'), eye, -s * 0.008, -0.012, 0.066);
-      mesh(tube([v3(s * 0.02, 0.10, 0.665), v3(s * 0.19, 0.185, 0.665), v3(s * 0.36, 0.165, 0.56), v3(s * 0.45, 0.06, 0.42)], [0.085, 0.112, 0.098, 0.05], 10), hide, head);  // heavy brow
-      mesh(new THREE.SphereGeometry(1, 12, 10).scale(0.075, 0.062, 0.075), hide, head, s * 0.085, -0.135, 0.675);   // nostril wings
-      mesh(new THREE.SphereGeometry(1, 10, 8).scale(0.030, 0.026, 0.03), skin('#100a08'), head, s * 0.068, -0.165, 0.735);
+      const eye = joint(head, s * 0.180, 0.036, 0.545); this.eyes = [...(this.eyes || []), eye];
+      mesh(new THREE.SphereGeometry(0.076, 18, 14), skin('#150e0b', {}, METAL), eye);
+      mesh(new THREE.SphereGeometry(0.041, 18, 12).scale(1, 1, 0.45), toon({ color: '#ffa62e' }, { fLight: 'outgoingLight=max(outgoingLight,vec3(.95,.40,.05));' }), eye, 0, 0, 0.062);
+      mesh(new THREE.SphereGeometry(0.019, 12, 8).scale(1, 1.15, 0.5), skin('#0c0806'), eye, -s * 0.003, 0, 0.076); mesh(new THREE.SphereGeometry(0.0065, 6, 5), new THREE.MeshBasicMaterial({ color: '#fff3d6' }), eye, 0.013, 0.014, 0.084);
     }
-    mesh(tube([v3(0, 0.12, 0.62), v3(0, -0.02, 0.68), v3(0, -0.13, 0.735)], [0.055, 0.075, 0.085], 10), hide, head);            // broad nose
-    mesh(new THREE.SphereGeometry(1, 20, 14).scale(0.30, 0.135, 0.22), hide, head, 0, -0.285, 0.53);                            // upper lip
-    mesh(new THREE.SphereGeometry(1, 18, 12).scale(0.255, 0.16, 0.17), gum, head, 0, -0.40, 0.50);                              // mouth
-    const fang = (parent, x, y, z, h, up) => { const t = mesh(new THREE.ConeGeometry(0.036, h, 8), ivory, parent, x, y, z); if (!up) t.rotation.x = Math.PI; return t; };
-    for (let i = -3; i <= 3; i++) if (i) fang(head, i * 0.062, -0.415, 0.695 - i * i * 0.011, Math.abs(i) === 2 ? 0.17 : 0.09, false);
+    // Teeth: four incisors, two long canines, then premolars and molars going back along the jaw, set in gums.
+    const enamel = toon({ color: '#ffffff' }, { vPars: 'attribute vec3 aTooth; varying vec3 vT,vL;', vPos: 'vT=aTooth; vL=position;', fPars: 'varying vec3 vT,vL; uniform float uIndoor;', uniforms: { uIndoor: indoor }, shine: 0.55, fColor: `
+        float h=vT.x, sd=vT.y*17., grain=vnoise(vec2(vT.z*5.+sd,h*2.5)), fine=vnoise(vec2(vT.z*19.+sd,h*4.)), spot=vnoise3(vL*70.+sd);      // enamel yellows with age, stains brown at the gum and turns glassy at the edge
+        vec3 c=mix(vec3(.58,.47,.28),vec3(.72,.645,.475),smoothstep(.15,.7,h)); c=mix(c,vec3(.30,.175,.070),smoothstep(.52,.02,h+(spot-.5)*.28)*.85); c=mix(c,vec3(.55,.42,.22),smoothstep(.55,.80,grain)*.45); c=mix(c,vec3(.66,.67,.62),smoothstep(.84,1.,h)*.6);
+        float crack=smoothstep(.035,.0,abs(vnoise(vec2(vT.z*3.+sd*2.,h*1.6+sd))-.5))*smoothstep(.1,.35,h); c*=1.-.45*crack; c*=.86+.22*fine; diffuseColor.rgb=c;`,
+      fLight: 'outgoingLight*=mix(1.,.6,uIndoor); outgoingLight+=diffuseColor.rgb*vec3(.3,.7,.65)*uIndoor*.25; outgoingLight*=mix(.45,1.,smoothstep(.0,.45,vT.x));' });
+    const bite = (parent, lower) => { const { teeth, gums } = dentition(lower); mesh(teeth, enamel, parent); mesh(gums, gum, parent); }; bite(head, false);
+    mesh(new THREE.SphereGeometry(1, 18, 12).scale(0.185, 0.075, 0.16), gum, head, 0, -0.300, 0.450);                              // roof of the mouth
     const jaw = this.jaw = joint(head, 0, -0.30, 0.16);
-    mesh(new THREE.SphereGeometry(1, 20, 14).scale(0.29, 0.125, 0.25), hide, jaw, 0, -0.20, 0.32);
-    for (let i = -3; i <= 3; i++) if (i) fang(jaw, i * 0.064, -0.085, 0.50 - i * i * 0.011, Math.abs(i) === 3 ? 0.17 : 0.08, true);
+    mesh(mandible(fine), hide, jaw);
+    bite(jaw, true); mesh(tongue(fine), skin('#8a3a36', {}, WET), jaw); mesh(new THREE.SphereGeometry(1, 16, 10).scale(0.165, 0.045, 0.19), gum, jaw, 0, -0.150, 0.27);
     jaw.add(fur(new THREE.SphereGeometry(1, 20, 14).scale(0.33, 0.14, 0.25).translate(0, -0.29, 0.22), 0.30, '#594536', '(1.-.85*smoothstep(-.25,-.14,position.y))', 0.9));   // beard
 
     // Long arms: shaggy to the wrist, bare leathery hands that hang past the knee.
     this.arms = [1, -1].map(s => {
-      const up = joint(torso, s * 1.34, 1.72, 0.06); up.add(fur(bone(0.47, 0.34, 1.30), 0.40));
-      const lo = joint(up, 0, -1.28, 0); lo.add(fur(bone(0.35, 0.23, 1.22, 0.22), 0.46, '#6f5745', '1.', 0.95));
-      const hand = joint(lo, 0, -1.30, 0.02); mesh(new THREE.SphereGeometry(1, 16, 12).scale(0.17, 0.25, 0.24), hide, hand, 0, -0.10, 0);
-      const digits = [-1.5, -0.5, 0.5, 1.5].map(k => { const f = joint(hand, 0, -0.27, k * 0.105); mesh(tube([v3(0, 0.04, 0), v3(0, -0.15, 0), v3(-s * 0.03, -0.30, 0), v3(-s * 0.09, -0.40, 0)], [0.062, 0.066, 0.056, 0.03], 8), dark, f); mesh(new THREE.SphereGeometry(1, 8, 6).scale(0.03, 0.055, 0.036), nail, f, -s * 0.035, -0.375, 0); return f; });
-      const thumb = joint(hand, -s * 0.03, -0.06, 0.20); thumb.rotation.x = -0.7; mesh(tube([v3(0, 0.02, 0), v3(0, -0.15, 0), v3(-s * 0.03, -0.27, 0)], [0.066, 0.064, 0.03], 8), dark, thumb);
+      const up = joint(torso, s * 1.34, 1.72, 0.06);
+      const lo = joint(up, 0, -1.28, 0);
+      const hand = joint(lo, 0, -1.30, 0.02); mesh(palm(s, fine * 1.25), hide, hand);
+      const digits = [-1.5, -0.5, 0.5, 1.5].map(k => { const f = joint(hand, 0, -0.27, k * 0.105); mesh(tube([v3(0, 0.04, 0), v3(0, -0.15, 0), v3(-s * 0.03, -0.30, 0), v3(-s * 0.09, -0.40, 0)], [0.062, 0.066, 0.056, 0.03], 8), hide, f); mesh(new THREE.SphereGeometry(1, 10, 8).scale(0.068, 0.058, 0.066), hide, f, -s * -0.006, -0.155, 0); mesh(new THREE.SphereGeometry(1, 8, 6).scale(0.03, 0.055, 0.036), nail, f, -s * 0.035, -0.375, 0); return f; });
+      const thumb = joint(hand, -s * 0.03, -0.06, 0.20); thumb.rotation.x = -0.7; mesh(tube([v3(0, 0.02, 0), v3(0, -0.15, 0), v3(-s * 0.03, -0.27, 0)], [0.066, 0.064, 0.03], 8), hide, thumb);
       return { up, lo, hand, digits };
     });
     // Thick legs and the famous feet.
     this.legs = [1, -1].map(s => {
-      const up = joint(hips, s * 0.56, -0.02, 0); up.add(fur(bone(0.60, 0.42, 1.12), 0.36, '#594536'));
-      const lo = joint(up, 0, -1.10, 0); lo.add(fur(bone(0.41, 0.27, 0.98, 0.16), 0.42, '#594536', '1.', 0.8));
-      const foot = joint(lo, 0, -1.02, 0.02); mesh(shape(22, 14, (x, y, z) => { const t = (z + 1) / 2; return [x * (0.21 + 0.13 * t), Math.max(-0.10, y * (0.21 - 0.10 * t)) , z * 0.52 + 0.24]; }), hide, foot, 0, -0.06, 0);
-      for (let k = 0; k < 5; k++) { const r = 0.105 - k * 0.012, a = -s * (0.24 - k * 0.12); mesh(new THREE.SphereGeometry(1, 10, 8).scale(r, r * 0.85, r * 1.35), dark, foot, a, -0.085, 0.80 - k * k * 0.013); mesh(new THREE.SphereGeometry(1, 8, 6).scale(r * 0.6, r * 0.3, r * 0.55), nail, foot, a, -0.085 + r * 0.62, 0.86 - k * k * 0.013); }
+      const up = joint(hips, s * 0.56, -0.02, 0);
+      const lo = joint(up, 0, -1.10, 0);
+      const foot = joint(lo, 0, -1.02, 0.02); mesh(sole(s, fine * 1.35), hide, foot);
+      for (let k = 0; k < 5; k++) { const r = 0.098 - k * 0.013; mesh(new THREE.SphereGeometry(1, 8, 6).scale(r * 0.62, r * 0.30, r * 0.55), nail, foot, -s * (0.215 - k * 0.112), -0.105 + (r - 0.06) * 0.4 + r * 0.72, 0.80 - k * k * 0.017 + r * 0.35); }
       return { up, lo, foot };
     });
+    // The coat: one sculpted body that bends with the joints. His arms are held out while it is fitted.
+    const [al, ar] = this.arms, [ll, lr] = this.legs, bones = [hips, torso, neck, head, al.up, al.lo, al.hand, ll.up, ll.lo, ll.foot, ar.up, ar.lo, ar.hand, lr.up, lr.lo, lr.foot]; al.up.rotation.z = SPREAD; ar.up.rotation.z = -SPREAD; g.updateMatrixWorld(true);
+    const b = sculptBody(coarse), N = coarse ? 20 : 26, geom = new THREE.InstancedBufferGeometry(), f32 = (a, n) => new THREE.BufferAttribute(a, n); geom.setIndex(new THREE.BufferAttribute(b.idx, 1));
+    for (const [k, a, n] of [['position', b.pos, 3], ['normal', b.nor, 3], ['aLen', b.len, 1], ['aFlow', b.flow, 3], ['aCoat', b.coat, 3], ['skinWeight', b.sw, 4]]) geom.setAttribute(k, f32(a, n)); geom.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(b.si, 4));
+    geom.setAttribute('aShell', new THREE.InstancedBufferAttribute(new Float32Array(N).map((_, i) => i / (N - 1)), 1)); geom.instanceCount = N;
+    const skeleton = new THREE.Skeleton(bones), wear = (geometry, material) => { const o = new THREE.SkinnedMesh(geometry, material); o.frustumCulled = false; g.add(o); o.updateMatrixWorld(true); o.bind(skeleton, o.matrixWorld); return o; };
+    wear(geom, furMat({ color: '#66503f', dark: '#17110d', uniforms: { uIndoor: indoor }, coat: true })).receiveShadow = true;
+    // Only one thin layer casts the shadow, or every shell would be drawn again for it.
+    const cast = new THREE.BufferGeometry(); for (const k of ['normal', 'skinIndex', 'skinWeight']) cast.setAttribute(k, geom.attributes[k]); cast.setAttribute('position', f32(b.pos.map((v, i) => v + b.nor[i] * b.len[i / 3 | 0] * 0.55), 3)); cast.setIndex(geom.index); wear(cast, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })).castShadow = true;
     this.pos = g.position; this.yaw = 0; this.speed = 0; this.phase = 0; this.t = 0; this.dying = this.slope = this.tilt = 0; this.feet = [0, 1].map(() => ({ p: new V3(), pitch: 0 })); this.roar = 0; this.crouch = 0; this.low = 0; this.pace = 0; this.stomp = null;
   }
   // speed sets the stride, roar throws the arms wide, crouch folds him down for a cave mouth, dying (seconds) plays his collapse.
@@ -382,7 +381,7 @@ export class Wumpus {
     const lean = 0.15 + 0.12 * walk + 0.20 * run + low * 0.62 - roar * 0.34 + br * 0.015 * still;
     this.torso.rotation.set(lean, -sn * 0.26 * walk + Math.sin(this.t * 0.6) * 0.05 * still, -sn * 0.05 * walk); this.torso.scale.set(1 + br * 0.012, 1, 1 + br * 0.022 + roar * 0.05);
     this.neck.rotation.set(-lean * 0.62 - roar * 0.30, sn * 0.12 * walk + Math.sin(this.t * 0.47) * 0.16 * still * (1 - roar), 0);      // the head stays level while the body rolls
-    this.jaw.rotation.x = 0.03 + roar * 0.62 + run * 0.10 + Math.max(0, br) * 0.02; const blink = Math.sin(this.t * 0.9) > 0.985 ? 0.12 : 1; this.eyes.forEach(e => { e.scale.y = blink; });
+    this.jaw.rotation.x = 0.10 + roar * 0.62 + run * 0.10 + Math.max(0, br) * 0.02; const blink = Math.sin(this.t * 0.9) > 0.985 ? 0.12 : 1; this.eyes.forEach(e => { e.scale.y = blink; });
     this.hips.updateMatrix(); mat.copy(this.hips.matrix).invert();
     if (!this.dying) this.legs.forEach((l, i) => {
       const sgn = i ? -1 : 1; step(this.phase + i * 0.5, g, foot); const at = this.feet[i]; at.pitch = foot.pitch * walk * 0.8; tmp.copy(at.p.set(sgn * lerp(0.54, 0.34, g.run * walk), 0.17 + foot.y * walk, foot.z * walk + low * 0.12 + (1 - walk) * sgn * 0.10)).applyMatrix4(mat); reachLeg(tmp.x - sgn * 0.56, tmp.y + 0.02, tmp.z, 1.10, 1.02, bend);
@@ -432,10 +431,17 @@ function pose(t) {
 const shudder = t => t < 0 ? 0 : Math.exp(-6 * t) * Math.sin(13 * t);      // a body's give and rebound after it hits
 Wumpus.KNEES = KNEES; Wumpus.GROUND = GROUND;
 function toonFur(geometry, len, color, dark, trim, droop, uniforms) {
-  const m = new THREE.Mesh(geometry, toon({ color, alphaToCoverage: true }, {
+  const m = new THREE.Mesh(geometry, furMat({ color, dark, uniforms, len, trim, droop })); m.receiveShadow = true; return m;
+}
+// coat: hair length, direction and pattern come from the mesh (his body). Otherwise they are the same all over (his beard).
+function furMat({ color, dark, uniforms, len = 0.3, trim = '1.', droop = 0.6, coat, small }) {
+  return toon({ color, alphaToCoverage: true }, {
     uniforms: { ...uniforms, uDark: { value: new THREE.Color(dark) } },
-    vPars: 'attribute float aShell; varying float vS; varying vec3 vP;',
-    vPos: `vS=aShell; vP=position; float ln=${len.toFixed(2)}*${trim}*(.72+.56*vnoise(position.xy*2.3+position.z*1.7));
+    vPars: `attribute float aShell; ${coat ? 'attribute float aLen; attribute vec3 aFlow,aCoat;' : small ? 'attribute float aTrim;' : ''} varying float vS; varying vec3 vP;`,
+    vPos: coat ? `vS=aLen>.012?aShell:0.; vP=aCoat; float ln=aLen*(.74+.52*vnoise(aCoat.xy*2.3+aCoat.z*1.7));
+      vec3 bend=aFlow*.78+vec3(sin(uTime*2.+position.x*2.)*.05,0.,sin(uTime*1.7+position.y*2.)*.05); transformed+=(normal*(1.-.25*aShell)+bend*aShell*aShell*1.35)*ln*aShell;`
+      : small ? `vS=aTrim>.02?aShell:0.; vP=position.xzy*3.4; transformed+=(normal*.8+vec3(0.,-.15,-.75)*aShell)*aShell*aTrim*(.046+.026*vnoise(position.xz*30.)); ${small}`      // a bat's coat, combed back
+      : `vS=aShell; vP=position; float ln=${len.toFixed(2)}*${trim}*(.72+.56*vnoise(position.xy*2.3+position.z*1.7));
       vec3 bend=vec3(sin(uTime*2.+position.x*2.)*.06,-${droop.toFixed(2)},sin(uTime*1.7+position.y*2.)*.05-.08); transformed+=(normal+bend*aShell*aShell*1.4)*ln*aShell;`,
     fPars: 'varying float vS; varying vec3 vP; uniform vec3 uDark; uniform float uIndoor;',
     // Each cell of a fine grid is one hair, or the undercoat between hairs. Hairs have their own length and taper to a point, neighbours lean
@@ -451,33 +457,34 @@ function toonFur(geometry, len, color, dark, trim, droop, uniforms) {
     fLight: `vec3 hang=normalize(mat3(viewMatrix)*vec3(0.,-1.,0.)+normal*.55*vS), hv=normalize(normalize(vViewPosition)+mat3(viewMatrix)*uSun); float th=dot(hang,hv), sheen=pow(sqrt(max(0.,1.-th*th)),34.)*saturate(dot(normal,mat3(viewMatrix)*uSun)+.25);
       outgoingLight+=diffuseColor.rgb*uSunCol*sheen*.34*vS*smoothstep(.05,.5,dot(reflectedLight.directDiffuse,vec3(1.)));
       outgoingLight+=diffuseColor.rgb*uSunCol*pow(clamp(vS,0.,1.),3.)*pow(max(dot(normalize(vW-cameraPosition),uSun),0.),3.)*.6; outgoingLight*=mix(1.,.5,uIndoor); outgoingLight+=diffuseColor.rgb*vec3(.3,.8,.7)*uIndoor*.5;`,
-  }));
-  m.castShadow = m.receiveShadow = true;
-  return m;
+  });
 }
 
 // ---------- BATS ----------
 export class Bats {
-  constructor(scene, n = 30) {
-    const body = new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1, 1.35), ear = s => new THREE.ConeGeometry(0.055, 0.2, 5).translate(s * 0.09, 0.2, 0.12), parts = [body, ear(1), ear(-1)];
-    for (const s of [1, -1]) {
-      const p = [[0.1, 0, 0.12], [0.55, 0, 0.26], [1.05, 0, 0.08], [0.78, 0, -0.1], [0.72, 0, -0.3], [0.48, 0, -0.14], [0.36, 0, -0.32], [0.1, 0, -0.12]].map(a => [a[0] * s, a[1], a[2]]).flat();
-      const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); w.setAttribute('normal', new THREE.Float32BufferAttribute(Array(8).fill([0, 1, 0]).flat(), 3)); w.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(16), 2)); w.setIndex([0, 1, 5, 1, 2, 3, 1, 3, 5, 3, 4, 5, 0, 5, 7, 5, 6, 7]); parts.push(w);
-    }
-    const eyes = [1, -1].map(s => new THREE.SphereGeometry(0.036, 6, 5).translate(s * 0.075, 0.05, 0.205)), g = merge([...parts, ...eyes]);
-    const total = g.attributes.position.count, e = new Float32Array(total); e.fill(1, total - eyes[0].attributes.position.count * 2); g.setAttribute('aEye', new THREE.BufferAttribute(e, 1));
-    this.mesh = new THREE.InstancedMesh(g, toon({ color: '#4a3a70', side: THREE.DoubleSide }, {
-      vPars: 'attribute float aEye; varying float vE;',
-      vPos: 'vE=aEye; float ph=uTime*19.+float(gl_InstanceID)*1.7; float w=max(abs(position.x)-.1,0.); transformed.y+=sin(ph)*w*.95; transformed.x*=1.-.22*abs(sin(ph))*step(.12,abs(position.x)); transformed.y+=-cos(ph)*.05;',
-      fPars: 'varying float vE;', fLight: `outgoingLight=mix(outgoingLight+vec3(.02,.01,.04),vec3(2.4,1.5,.35),step(.5,vE));`,
+  constructor(scene, coarse = false, n = 30) {
+    this.mesh = new THREE.InstancedMesh(batShape(), toon({ color: '#ffffff', side: THREE.DoubleSide }, {
+      vPars: 'attribute vec3 aPart; varying vec3 vPt,vL;', vPos: `vPt=aPart; vL=position; ${FLY}`, fPars: 'varying vec3 vPt,vL; uniform float uIndoor;', uniforms: { uIndoor: indoor },
+      fColor: `float k=floor(vPt.x+.5); vec3 c=vec3(.10,.065,.055);
+        if(k==1.){                                                                                                     // wing skin: fine wrinkles across the stretch, forked veins, darker by the bones
+          float w=vnoise(vec2(vPt.z*34.+vnoise(vPt.yz*5.)*4.,vPt.y*3.)), a=vnoise3(vL*vec3(9.,3.,9.)+2.), b=vnoise3(vL*vec3(23.,3.,23.)+7.); float vein=max(smoothstep(.045,.0,abs(a-.5)),smoothstep(.05,.0,abs(b-.5))*.6);
+          c=mix(vec3(.060,.042,.050),vec3(.135,.090,.088),w*.6+a*.4); c=mix(c,vec3(.105,.030,.028),vein*.65); c*=.70+.45*sin(3.1416*clamp(vPt.y,0.,1.)); }
+        else if(k==2.) c=mix(vec3(.105,.070,.060),vec3(.185,.125,.105),vnoise3(vL*70.));
+        else if(k==3.) c=vec3(.02,.012,.008); else if(k==4.) c=mix(vec3(.62,.54,.38),vec3(.22,.15,.09),vnoise3(vL*60.)*.5);
+        else if(k==5.){ float rib=smoothstep(.25,.8,abs(fract(vPt.z*9.)-.5)*2.); c=mix(vec3(.150,.082,.076),vec3(.27,.145,.130),rib*.6)*(.75+.5*vnoise3(vL*50.)); }
+        diffuseColor.rgb=c;`,
+      // Light shines red-brown through thin skin, and the eyes catch it.
+      fLight: `float kk=floor(vPt.x+.5); vec3 vv=normalize(vViewPosition), sn=normalize(mat3(viewMatrix)*uSun); float thru=pow(max(dot(-vv,sn),0.),2.)*.6+max(-dot(normal,sn),0.)*.35; if(kk==1.||kk==5.) outgoingLight+=vec3(.42,.115,.060)*uSunCol*thru*(1.-uIndoor*.8)*(kk==1.?.55:.9);
+        outgoingLight+=diffuseColor.rgb*vec3(.35,.60,.62)*uIndoor*.55; float gl=pow(saturate(dot(normal,normalize(vv+vec3(.2,.7,.4)))),kk==3.?60.:18.); if(kk!=0.) outgoingLight+=vec3(.8,.85,.9)*gl*(kk==3.?1.6:kk==4.?.35:.05); if(kk==3.) outgoingLight+=vec3(1.5,.62,.10)*pow(saturate(dot(vv,normal)),5.)*.9;`,
     }), n);
+    this.fur = new THREE.InstancedMesh(batFur(coarse ? 6 : 11), furMat({ color: '#7a5640', dark: '#20140e', uniforms: { uIndoor: indoor }, small: FLY }), n); this.fur.frustumCulled = false; this.fur.visible = false; this.fur.instanceMatrix = this.mesh.instanceMatrix; scene.add(this.fur);
     this.mesh.castShadow = true; this.mesh.frustumCulled = false; this.mesh.visible = false; scene.add(this.mesh);
     const r = rng(5); this.b = [...Array(n)].map(() => ({ p: new V3(), v: new V3(), a: r() * 6.28, r: 1 + r() * 1.5, h: r() * 2.6 - 1, w: 2 + r() * 2.5, s: 0.5 + r() * 0.4, dead: 0 }));
     this.d = new THREE.Object3D(); this.t = 0;
   }
   // Burst out from a point.
-  start(at) { this.mesh.visible = true; for (const b of this.b) { b.p.copy(at).add(tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2.5)); b.v.set(0, 0, 0); b.dead = 0; } }
-  stop() { this.mesh.visible = false; }
+  start(at) { this.mesh.visible = this.fur.visible = true; for (const b of this.b) { b.p.copy(at).add(tmp.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(2.5)); b.v.set(0, 0, 0); b.dead = 0; } }
+  stop() { this.mesh.visible = this.fur.visible = false; }
   // Swarm around a point. scatter > 0 makes them fly apart and shrink away.
   update(dt, centre, tight = 1, scatter = 0, carry = null) {
     if (!this.mesh.visible) return;
