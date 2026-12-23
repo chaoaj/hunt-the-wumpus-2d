@@ -45,7 +45,7 @@ vec3 skyColor(vec3 d){
 export const WORLD = /* glsl */`
 uniform float uTime; uniform sampler2D uHeight,uMask;
 vec2 worldUv(vec2 p){ return (p+320.)/640.; }
-float cloudShade(vec2 p){ return mix(.66,1.,smoothstep(.36,.56,vfbm(p*.0085+vec2(uTime*.011,uTime*.006)))); }
+float cloudShade(vec2 p){ float far=smoothstep(215.,265.,length(p)); if(far>.99) return .92; return mix(mix(.66,1.,smoothstep(.36,.56,vfbm(p*.0085+vec2(uTime*.011,uTime*.006)))),.92,far); }      // steady light on the mountains
 vec3 grassCol(vec2 p,float forest){
   float n=vnoise(p*.021),m=vnoise(p*.13+9.);
   vec3 c=mix(vec3(.082,.170,.040),vec3(.195,.262,.062),smoothstep(.25,.8,n));

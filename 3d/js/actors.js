@@ -311,9 +311,9 @@ const bone = (r1, r2, len, bulge = 0.12) => shape(20, 16, (x, y, z) => {
 export class Wumpus {
   constructor(scene) {
     const g = this.group = new THREE.Group(); scene.add(g); g.visible = false;
-    // Shell fur: 20 copies of a shape, each a little bigger, with only the hair tips drawn on the outer ones.
+    // Shell fur: 26 copies of a shape, each a little bigger, with only the hair tips drawn on the outer ones.
     const fur = (geom, len, color = '#67503f', trim = '1.', droop = 0.6) => {
-      const shells = [], N = 20;
+      const shells = [], N = 26;
       for (let i = 0; i < N; i++) { const c = geom.clone(); c.setAttribute('aShell', new THREE.BufferAttribute(new Float32Array(c.attributes.position.count).fill(i / (N - 1)), 1)); c.deleteAttribute('uv'); shells.push(c); }
       return toonFur(merge(shells), len, color, '#17110d', trim, droop, { uIndoor: indoor });
     };
@@ -432,17 +432,25 @@ function pose(t) {
 const shudder = t => t < 0 ? 0 : Math.exp(-6 * t) * Math.sin(13 * t);      // a body's give and rebound after it hits
 Wumpus.KNEES = KNEES; Wumpus.GROUND = GROUND;
 function toonFur(geometry, len, color, dark, trim, droop, uniforms) {
-  const m = new THREE.Mesh(geometry, toon({ color }, {
+  const m = new THREE.Mesh(geometry, toon({ color, alphaToCoverage: true }, {
     uniforms: { ...uniforms, uDark: { value: new THREE.Color(dark) } },
     vPars: 'attribute float aShell; varying float vS; varying vec3 vP;',
     vPos: `vS=aShell; vP=position; float ln=${len.toFixed(2)}*${trim}*(.72+.56*vnoise(position.xy*2.3+position.z*1.7));
       vec3 bend=vec3(sin(uTime*2.+position.x*2.)*.06,-${droop.toFixed(2)},sin(uTime*1.7+position.y*2.)*.05-.08); transformed+=(normal+bend*aShell*aShell*1.4)*ln*aShell;`,
     fPars: 'varying float vS; varying vec3 vP; uniform vec3 uDark; uniform float uIndoor;',
-    // Hair cells are taller than they are wide, so the coat hangs in strands. Clumps make it look matted.
-    fColor: `vec3 q=vP*vec3(40.,9.,40.); q.xz+=(vnoise3(vP*2.6)-.5)*9.+(vnoise3(vP*7.)-.5)*2.5; vec3 cell=floor(q); float hh=h31(cell); float clump=vnoise3(vP*vec3(4.2,1.7,4.2)); float d=length(fract(q)-.5), s=clamp(vS,0.,1.);
-      if(s>.02&&(hh*.70+clump*.50<s||d>.74*(1.-s*.55))) discard;
-      vec3 tone=mix(diffuseColor.rgb*.60,diffuseColor.rgb*vec3(1.42,1.38,1.30),smoothstep(.25,.8,clump))*(.80+.4*hh); diffuseColor.rgb=mix(uDark,tone,pow(s,.75)*.92+.08);`,
-    fLight: 'outgoingLight+=diffuseColor.rgb*uSunCol*pow(clamp(vS,0.,1.),3.)*pow(max(dot(normalize(vW-cameraPosition),uSun),0.),3.)*.6; outgoingLight*=mix(1.,.5,uIndoor); outgoingLight+=diffuseColor.rgb*vec3(.3,.8,.7)*uIndoor*.5;',
+    // Each cell of a fine grid is one hair, or the undercoat between hairs. Hairs have their own length and taper to a point, neighbours lean
+    // together into locks, and edges are part-transparent, so anti-aliasing smooths them instead of leaving a jagged outline.
+    fColor: `float s=clamp(vS,0.,1.), lock=vnoise3(vP*vec3(5.,1.6,5.)), wave=vnoise3(vP*vec3(9.,3.2,9.)+7.); vec3 q=vP*vec3(74.,5.5,74.); q.xz+=(lock-.5)*vec2(9.,-7.)+(wave-.5)*(3.+s*3.);
+      vec3 cell=floor(q); q.y+=h31(cell.xzx)*4.; cell.y=floor(q.y); float hh=h31(cell), h2=h31(cell+17.); vec2 o=fract(q.xz)-.5-(vec2(hh,h2)-.5)*.35;
+      float len=.34+.36*hh+.34*lock, u=s/len, wide=.60*sqrt(max(0.,1.-u*u)), fw=length(fwidth(vP))*74.;
+      float hair=smoothstep(wide+.5*min(fw,1.)+.04,wide-.5*min(fw,1.)-.04,length(o))*step(u,1.), blur=smoothstep(.92,.66,s/(.44+.40*lock)); float a=mix(hair,blur,smoothstep(.45,1.3,fw)); if(s<.03) a=1.;
+      if(a<.10) discard; diffuseColor.a=a;
+      float guard=step(.86,h2), root=smoothstep(.0,.85,s), streak=mix(.84+.34*hh,1.,smoothstep(.6,2.,fw)); vec3 tone=diffuseColor.rgb*mix(vec3(.74,.70,.68),vec3(1.34,1.26,1.14),smoothstep(.22,.80,lock*.7+wave*.3))*streak;
+      tone=mix(tone,tone*vec3(1.45,1.38,1.25),guard*root*.6); tone*=mix(vec3(1.),vec3(1.20,1.12,.98),smoothstep(.55,1.,u)*.6); diffuseColor.rgb=mix(uDark,tone,root*.88+.12)*(.55+.45*smoothstep(.0,.35,s+lock*.25));`,
+    // Hair shines in a band across its length, not in a spot.
+    fLight: `vec3 hang=normalize(mat3(viewMatrix)*vec3(0.,-1.,0.)+normal*.55*vS), hv=normalize(normalize(vViewPosition)+mat3(viewMatrix)*uSun); float th=dot(hang,hv), sheen=pow(sqrt(max(0.,1.-th*th)),34.)*saturate(dot(normal,mat3(viewMatrix)*uSun)+.25);
+      outgoingLight+=diffuseColor.rgb*uSunCol*sheen*.34*vS*smoothstep(.05,.5,dot(reflectedLight.directDiffuse,vec3(1.)));
+      outgoingLight+=diffuseColor.rgb*uSunCol*pow(clamp(vS,0.,1.),3.)*pow(max(dot(normalize(vW-cameraPosition),uSun),0.),3.)*.6; outgoingLight*=mix(1.,.5,uIndoor); outgoingLight+=diffuseColor.rgb*vec3(.3,.8,.7)*uIndoor*.5;`,
   }));
   m.castShadow = m.receiveShadow = true;
   return m;

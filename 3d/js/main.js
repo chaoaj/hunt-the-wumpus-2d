@@ -44,8 +44,8 @@ let grass, caves, sky, post, hero, wumpus, bats, puffs, archery;
 async function build() {
   const step = async (t, f) => { $('loading').textContent = t; await breathe(); f(); };
   await step('Weathering the stone…', () => makeTextures(renderer, options.quality === 'low' || PHONE ? 512 : 1024));
-  await step('Raising the hills…', () => { makeMaps(); scene.add(makeGround(), makeLake()); });
-  await step('Planting the woods…', () => { scene.add(makeTrees(), makeBoulders()); grass = makeGrass(1); scene.add(grass); });
+  await step('Raising the hills…', () => { makeMaps(); scene.add(makeGround(PHONE), makeLake()); });
+  await step('Planting the woods…', () => { scene.add(makeTrees(PHONE), makeBoulders()); grass = makeGrass(1); scene.add(grass); });
   await step('Carving the caves…', () => { caves = makeCaves(PHONE); scene.add(caves.group); });
   await step('Waking the wumpus…', () => {
     sky = makeSky(scene); post = makePost(renderer); hero = new Hero(scene); wumpus = new Wumpus(scene); bats = new Bats(scene); puffs = new Puffs(scene); archery = new Archery(scene, player, camera);

@@ -2,9 +2,12 @@
 
 An accessible, responsive browser version of Gregory Yob's 1973 cave game, built with [p5.js](https://p5js.org/) 2.4. You explore a cave of 20 rooms laid out like a dodecahedron. Feel your way past bottomless pits and super bats, and shoot the wumpus before he finds you.
 
-- [Production url](https://chaoaj.github.io/hunt-the-wumpus-2d/)
-- [Dev url](https://chaoaj.github.io/hunt-the-wumpus-2d/index-dev.html)
-- 3D version, built with Three.js: see [3d/README.md](3d/README.md)
+## Play it
+
+- [2D version](https://chaoaj.github.io/hunt-the-wumpus-2d/): the classic map game, built with p5.js. It works fully with a keyboard or screen reader.
+- [3D version](https://chaoaj.github.io/hunt-the-wumpus-2d/3d/): an open valley to explore, built with Three.js. It works with a keyboard and mouse, a game controller or touch. See the [3D README](3d/README.md) for controls and how it works.
+
+For development: [2D dev page](https://chaoaj.github.io/hunt-the-wumpus-2d/index-dev.html).
 
 ## How to play
 
@@ -67,6 +70,7 @@ Then open <http://localhost:8000/>. The VS Code **Live Server** extension works 
 | `sketch.js`, `sketch-dev.js` | The game. Keep these two in sync: make changes in `sketch-dev.js`, test with `index-dev.html`, then copy them over |
 | `style.css` | Layout, colours and type for both pages |
 | `libraries/` | Local copies of p5.js and p5.sound |
+| `3d/` | The 3D version, with its own [README](3d/README.md) |
 | `project/` | Sprint plan and retrospective templates |
 
 The text, buttons and live region are in the HTML. The sketch file has five parts:

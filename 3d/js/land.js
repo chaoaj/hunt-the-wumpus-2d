@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { G, NOISE, toon } from './materials.js';
 import { SIZE, HALF, N, H, M, CAVES, TRAILS, TREES, BOULDERS, DIRT, SHADE, FOREST, WATER,
-  heightAt, normalAt, paintAt, toWorld, trail, addSolid } from './world.js';
+  heightAt, normalAt, raw, paintAt, toWorld, trail, addSolid } from './world.js';
 import { ADJ } from './rules.js';
+import { crystalShape, crystalClusters, crystalMat, signBoard, signPost, signMat } from './props.js';
 import { buildCrag, cragSDF, hollow } from './cavesdf.js';
 import { clamp, rng, fbm2, noise3, smooth } from './util.js';
 
@@ -71,12 +72,22 @@ export const groundUniforms = {
   uCaves: { value: CAVES.map(c => new V3(c.x, c.z, 0)) },          // z = how brightly the cave is lit
   uPits: { value: [new THREE.Vector4(), new THREE.Vector4()] },    // x, z, radius
 };
-export function makeGround() {
+// Mountain rock, scree, high meadow and snow. Shared by the valley's rim and the peaks behind it, so there is no join.
+const ALPINE = /* glsl */`
+vec3 alpine(vec3 w,vec3 N,float hollow,float away){
+  float n=vnoise(w.xz*.021), f=vfbm(w.xz*.09), g=vfbm(w.xz*.37+w.y*.2), fine=smoothstep(420.,140.,away); vec3 a; vec2 R=tri(w,N,.034,0.,a); relief=a*.55*fine;
+  float bed=vnoise(vec2(w.y*.16+n*7.+f*2.,3.)); vec3 c=mix(vec3(.150,.140,.150),vec3(.335,.305,.285),f*.75+bed*.35-.1)*mix(1.,R.y,.35*fine)*(.86+.28*g);
+  c=mix(c,vec3(.235,.215,.195)*(.8+.4*g),smoothstep(.70,.82,N.y+(g-.5)*.12)*.7);                                                       // scree
+  c=mix(c,mix(vec3(.10,.165,.05),vec3(.20,.225,.08),f),smoothstep(.66,.80,N.y+(f-.5)*.25)*smoothstep(104.,70.,w.y+(n-.5)*36.));       // grass
+  // Snow lies where it isn't too steep, stays in the gullies, and slips off the crests.
+  float sn=smoothstep(.0,.13,N.y-.50+hollow*.30+(g-.5)*.18)*smoothstep(-10.,16.,w.y-98.+(n-.5)*46.+(f-.5)*40.+hollow*26.); relief*=1.-.85*sn;
+  return mix(c,vec3(.70,.76,.86)*(.94+.1*g),sn); }`;
+export function makeGround(coarse = false) {
   const mat = toon({}, {
     vWorld: true, relief: 'world',
     uniforms: groundUniforms,
     vPars: 'varying vec3 vN;', vNormal: 'vN=objectNormal;',
-    fPars: 'varying vec3 vN; uniform vec3 uCaves[20]; uniform vec4 uPits[2]; float gDeep; float gLit;',
+    fPars: 'varying vec3 vN; uniform vec3 uCaves[20]; uniform vec4 uPits[2]; float gDeep; float gLit;' + `\n${ALPINE}`,
     fColor: /* glsl */`
       for(int i=0;i<2;i++) if(uPits[i].z>0. && distance(vW.xz,uPits[i].xy)<uPits[i].z+(vnoise(vW.xz*1.3)-.5)*.7) discard;
       vec2 p=vW.xz; vec4 m=texture2D(uMask,worldUv(p)); float slope=normalize(vN).y;
@@ -93,7 +104,7 @@ export function makeGround() {
       float rk=smoothstep(.87,.74,slope+(n1-.5)*.1+(T.z-.5)*.06);
       if(rk>.004){ vec3 keep=relief; relief=vec3(0.); vec2 R=rockTx(vW,N,mix(.13,.021,smoothstep(45.,150.,away)),.95); c=mix(c,mix(vec3(.25,.225,.205),vec3(.42,.365,.30),st)*R.y,rk); relief=mix(keep,relief,rk); }
       float sk=smoothstep(1.5,.7,vW.y+(n1-.5)*.7+(S.z-.5)*.3); c=mix(c,vec3(.50,.42,.29)*S.w,sk); relief=mix(relief,vec3(S.x,0.,S.y)*.8,sk);
-      float sn=smoothstep(62.,84.,vW.y+(vnoise(p*.07)-.5)*30.+slope*14.-dot(relief,relief)*14.); c=mix(c,vec3(.72,.79,.9),sn); relief*=1.-sn*.6;
+      float hill=smoothstep(238.,266.,length(p)+(n1-.5)*8.); if(hill>0.){ vec3 keep=relief; vec3 m2=alpine(vW,N,0.,away); c=mix(c,m2,hill); relief=mix(keep,relief,hill); }
       c*=1.-m.g*.42;
       gDeep=1.-m.a; gLit=0.;
       if(gDeep>.01){ for(int i=0;i<20;i++) if(distance(p,uCaves[i].xy)<17.) gLit=uCaves[i].z/(1.+pow(distance(p,uCaves[i].xy)*.17,2.)); vec4 F=flatTx(q,.23,0.); c=mix(c,vec3(.27,.235,.21)*mix(1.,D.w,.5)*mix(1.,F.w*1.15,.75),gDeep); relief=mix(relief,vec3(F.x,0.,F.y)*.9+vec3(D.x,0.,D.y)*.6,gDeep); }
@@ -113,25 +124,21 @@ export function makeGround() {
     const mesh = new THREE.Mesh(geo(pos, nor, idx), mat);
     mesh.receiveShadow = true; group.add(mesh);
   }
-  // Far mountains: rings of ridges that stand past the edge of the playable valley.
-  const pos = [], nor = [], idx = [], A = 220, R = 26;
-  const mh = (x, z) => {
-    const d = Math.hypot(x, z), r = 1 - Math.abs(fbm2(x * 0.0042 + 9, z * 0.0042, 5)) * 2.6;
-    return 40 + smooth(330, 760, d) * 205 * Math.max(0.05, r) - smooth(330, 296, d) * 26;
-  };
+  // The mountains carry on from the square edge of the ground, using the same height function, so the two meet exactly.
+  const pos = [], idx = [], A = coarse ? 460 : 900, R = coarse ? 60 : 118, W = A + 1, at = (j, i) => j * W + (i + A) % A;
   for (let j = 0; j <= R; j++) for (let i = 0; i <= A; i++) {
-    const a = i / A * Math.PI * 2, d = 296 + (j / R) ** 1.3 * 800, x = Math.cos(a) * d, z = Math.sin(a) * d, e = 6;
-    pos.push(x, mh(x, z), z);
-    const n = new V3(mh(x - e, z) - mh(x + e, z), 2 * e, mh(x, z - e) - mh(x, z + e)).normalize(); nor.push(n.x, n.y, n.z);
-    if (j < R && i < A) { const a0 = j * (A + 1) + i, c = a0 + A + 1; idx.push(a0, a0 + 1, c, a0 + 1, c + 1, c); }
+    const a = (i % A) / A * Math.PI * 2, c = Math.cos(a), k = Math.sin(a), d0 = 319.9 / Math.max(Math.abs(c), Math.abs(k)), d = d0 + (1180 - d0) * (j / R) ** 1.3, x = c * d, z = k * d;
+    pos.push(x, raw(x, z) - (j ? 0 : 0.15) - smooth(900, 1180, d) * 90, z);
+    if (j < R && i < A) { const a0 = j * W + i, b = a0 + W; idx.push(a0, a0 + 1, b, a0 + 1, b + 1, b); }
   }
-  const far = new THREE.Mesh(geo(pos, nor, idx), toon({ side: THREE.DoubleSide }, {
-    vPars: 'varying vec3 vN;', vNormal: 'vN=objectNormal;', fPars: 'varying vec3 vN;', up: true, relief: 'world',
-    fColor: `vec3 N=normalize(vN); float s=N.y,n=vnoise(vW.xz*.02); vec2 R=rockTx(vW,N,.0085,1.15); float q=R.x;
-      vec3 c=mix(vec3(.09,.15,.06),vec3(.27,.255,.27)*R.y*1.1,smoothstep(.95,.80,s+(n-.5)*.12+(q-.5)*.2));
-      float sn=smoothstep(108.,150.,vW.y+(n-.5)*60.+(q-.5)*14.)*smoothstep(.50,.62,s+(n-.5)*.16); c=mix(c,vec3(.66,.74,.86),sn); relief*=1.-.8*sn;
-      diffuseColor.rgb=c;`,
-    fLight: 'outgoingLight=mix(outgoingLight,uHorizon*.55+uZenith*.75,.42*smoothstep(330.,700.,length(vW.xz)));',
+  // hollow: is this spot lower than the ground around it (a gully, above 0) or higher (a crest, below 0)?
+  const hollow = []; for (let j = 0; j <= R; j++) for (let i = 0; i <= A; i++) { let s = 0; for (const [a, b] of [[-2, 0], [2, 0], [0, -3], [0, 3], [-1, -2], [1, 2], [-1, 2], [1, -2]]) s += pos[at(clamp(j + a, 0, R), (i + b + A) % A) * 3 + 1]; hollow.push(clamp((s / 8 - pos[(j * W + i) * 3 + 1]) / 7, -1, 1)); }
+  const fg = geo(pos, null, idx, { aHollow: [hollow, 1] }); fg.computeVertexNormals();
+  const fn = fg.attributes.normal; for (let j = 0; j <= R; j++) { const a = j * W, b = a + A, v = new V3().fromBufferAttribute(fn, a).add(new V3().fromBufferAttribute(fn, b)).normalize(); fn.setXYZ(a, v.x, v.y, v.z); fn.setXYZ(b, v.x, v.y, v.z); }
+  const far = new THREE.Mesh(fg, toon({}, {
+    vPars: 'attribute float aHollow; varying float vHol; varying vec3 vN;', vNormal: 'vN=objectNormal; vHol=aHollow;', fPars: `varying vec3 vN; varying float vHol;\n${ALPINE}`, relief: 'world',
+    fColor: 'diffuseColor.rgb=alpine(vW,normalize(vN),vHol,distance(cameraPosition,vW))*(1.-.28*max(vHol,0.)+.12*max(-vHol,0.));',
+    fLight: 'outgoingLight=mix(outgoingLight,uHorizon*.55+uZenith*.75,.34*smoothstep(380.,820.,length(vW.xz)));',
   }));
   group.add(far);
   return group;
@@ -276,14 +283,23 @@ export function makeGrass(quality) {
 
 // ---------- TREES ----------
 function leafTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), r = rng(3); x.scale(2, 2);
-  for (let i = 0; i < 96; i++) {                         // back leaves dark, front leaves light, each with a vein
-    const light = 105 + i * 1.35 + r() * 22; x.fillStyle = `rgb(${light},${light},${light})`; x.strokeStyle = `rgba(255,255,255,.35)`; x.lineWidth = 0.9;
-    const a = r() * 6.283, d = Math.sqrt(r()) * 48, s = 4.5 + r() * 3.5;
-    x.save(); x.translate(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); x.rotate(r() * 6.283);
-    x.beginPath(); x.moveTo(-s * 1.4, 0); x.quadraticCurveTo(0, -s, s * 1.4, 0); x.quadraticCurveTo(0, s, -s * 1.4, 0); x.fill();
-    x.fillStyle = 'rgba(0,0,0,.2)'; x.beginPath(); x.moveTo(-s * 1.4, 0); x.quadraticCurveTo(0, s, s * 1.4, 0); x.fill(); x.beginPath(); x.moveTo(-s * 1.2, 0); x.lineTo(s * 1.2, 0); x.stroke(); x.restore();
+  const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d'), r = rng(3); x.scale(4, 4); x.lineCap = 'round';
+  x.strokeStyle = '#50483c'; for (let i = 0; i < 9; i++) { const a = i / 9 * 6.283 + r() * 0.4; x.lineWidth = 1.3; x.beginPath(); x.moveTo(64, 64); x.quadraticCurveTo(64 + Math.cos(a) * 24, 64 + Math.sin(a) * 24, 64 + Math.cos(a + 0.3) * 46, 64 + Math.sin(a + 0.3) * 46); x.stroke(); }      // twigs
+  for (let i = 0; i < 88; i++) {                         // back leaves dark, front leaves light. Each has a point, a midrib and veins
+    const light = 96 + i * 1.35 + r() * 26, a = r() * 6.283, d = Math.sqrt(r()) * 47, s = 6 + r() * 3.6, side = t => { x.moveTo(-s * 1.25, 0); x.bezierCurveTo(-s * 0.7, -s * 0.85 * t, s * 0.45, -s * 0.72 * t, s * 1.4, 0); };
+    x.save(); x.translate(64 + Math.cos(a) * d, 64 + Math.sin(a) * d); x.rotate(a + (r() - 0.5) * 1.9);
+    for (const t of [1, -1]) { const g = Math.min(255, light * (t > 0 ? 1.06 : 0.86)); x.fillStyle = `rgb(${g},${g},${g})`; x.beginPath(); side(t); x.closePath(); x.fill(); }
+    x.strokeStyle = 'rgba(255,255,255,.45)'; x.lineWidth = 0.55; x.beginPath(); x.moveTo(-s * 1.7, 0); x.lineTo(s * 1.25, 0); x.stroke();
+    x.strokeStyle = 'rgba(0,0,0,.20)'; x.lineWidth = 0.35; x.beginPath(); for (let k = -2; k <= 2; k++) for (const t of [1, -1]) { x.moveTo(k * s * 0.36, 0); x.lineTo(k * s * 0.36 + s * 0.38, t * s * (0.42 - Math.abs(k) * 0.07)); } x.stroke(); x.restore();
   }
+  const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.anisotropy = 8; return t;
+}
+// One pine bough seen from above: a twig with side shoots, all bristling with needles. Grey, so each tree can tint it.
+function boughTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const x = c.getContext('2d'), r = rng(14); x.lineCap = 'round';
+  const bristle = (x0, y0, x1, y1, len, n, dim) => { const a = Math.atan2(y1 - y0, x1 - x0); for (let i = 0; i < n; i++) { const t = (i + r()) / n, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t, side = i % 2 ? 1 : -1, q = a + side * (0.55 + r() * 0.5), l = len * (0.7 + r() * 0.5) * (1 - t * 0.35), g = Math.round((95 + r() * 110 + t * 40) * dim); x.strokeStyle = `rgb(${g},${g},${g})`; x.lineWidth = 2.2 + r() * 1.3; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(q) * l * 0.5, py + Math.sin(q) * l * 0.5, px + Math.cos(q - side * 0.22) * l, py + Math.sin(q - side * 0.22) * l); x.stroke(); } };
+  for (const dim of [0.62, 1]) for (let k = 0; k < 13; k++) for (const s of [-1, 1]) { const t = (k + (s > 0 ? 0.5 : 0) + (dim < 1 ? 0.3 : 0)) / 13.5, x0 = 8 + t * 455, l = 112 * (1 - t) ** 0.7 * (0.8 + r() * 0.3) + 12, x1 = x0 + l * 0.72, y1 = 128 + s * l * 0.94; x.strokeStyle = `rgb(${70 * dim},${58 * dim},${48 * dim})`; x.lineWidth = 3; x.beginPath(); x.moveTo(x0, 128); x.lineTo(x1, y1); x.stroke(); bristle(x0, 128, x1, y1, 25, Math.round(l * 0.62) + 8, dim); }
+  x.strokeStyle = '#4c3d30'; x.lineWidth = 6; x.beginPath(); x.moveTo(0, 128); x.lineTo(470, 128); x.stroke(); bristle(4, 128, 484, 128, 27, 210, 1);
   const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.anisotropy = 4; return t;
 }
 // A tapering tube through a list of points.
@@ -302,45 +318,49 @@ export function tube(pts, radii, sides = 7) {
 }
 // A cloud of leaf cards. Normals point out from the middle, which makes it shade like one soft ball.
 function leafCloud(blobs, cards, size, r) {
-  const p = [], n = [], uv = [], idx = [], shade = [], a = new V3(), b = new V3(), d = new V3();
+  const p = [], n = [], uv = [], idx = [], shade = [], mid = [], a = new V3(), b = new V3(), d = new V3();
   for (const [bx, by, bz, br] of blobs) for (let i = 0; i < cards * br; i++) {
     d.set(r() * 2 - 1, r() * 2 - 0.8, r() * 2 - 1).normalize();
     const q = br * (0.72 + r() * 0.28), s = size * (0.75 + r() * 0.5);
     a.set(r() - 0.5, r() - 0.5, r() - 0.5).cross(d).normalize(); b.crossVectors(d, a);
-    a.addScaledVector(d, (r() - 0.5) * 1.1).normalize(); b.addScaledVector(d, (r() - 0.5) * 1.1).normalize();
+    a.addScaledVector(d, (r() - 0.5) * 1.1).normalize(); b.crossVectors(d, a).normalize().addScaledVector(d, (r() - 0.5) * 0.9); b.addScaledVector(a, -a.dot(b)).normalize();      // keep the card square, so leaves aren't sheared
     const k = p.length / 3;
     for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const x = d.x * q + (a.x * sx + b.x * sy) * s, y = d.y * q * 0.86 + (a.y * sx + b.y * sy) * s, z = d.z * q + (a.z * sx + b.z * sy) * s;
       p.push(bx + x, by + y, bz + z);
       const l = Math.hypot(x, y + 0.15 * br, z); n.push(x / l, (y + 0.15 * br) / l, z / l);
-      uv.push((sx + 1) / 2, (sy + 1) / 2); shade.push(clamp(0.5 + 0.5 * y / br + (r() - 0.5) * 0.25));
+      uv.push((sx + 1) / 2, (sy + 1) / 2); mid.push(bx + d.x * q, by + d.y * q * 0.86, bz + d.z * q); shade.push(clamp(0.5 + 0.5 * y / br + (r() - 0.5) * 0.25));
     }
     idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
-  return geo(p, n, idx, { uv: [uv, 2], aShade: [shade, 1] });
+  return geo(p, n, idx, { uv: [uv, 2], aShade: [shade, 1], aMid: [mid, 3] });
 }
-export function makeTrees() {
+// Clean up a cut-out texture: take the black fringe off its edges, keep it from thinning out in the distance,
+// and fade cards seen edge-on, which would show as streaks.
+const CUT = 'float cov=diffuseColor.a; diffuseColor.rgb/=max(cov,.2); vec2 tw=fwidth(vMapUv)*TEXELS; vec3 flat3=normalize(cross(dFdx(vW),dFdy(vW))); diffuseColor.a=cov*(1.+.22*max(0.,log2(min(tw.x,tw.y)+1e-4)))*smoothstep(.06,.30,abs(dot(flat3,normalize(cameraPosition-vW))));';
+export function makeTrees(coarse = false) {
   const group = new THREE.Group(), r = rng(21), leaf = leafTexture(), dummy = new THREE.Object3D(), col = new THREE.Color();
-  const leafMat = toon({ map: leaf, alphaTest: 0.45, side: THREE.DoubleSide }, {
+  const leafMat = toon({ map: leaf, alphaTest: 0.45, alphaToCoverage: true, side: THREE.DoubleSide }, {
     up: true,
-    vPars: 'attribute float aShade; varying float vS;',
-    vPos: `vS=aShade; vec3 ip=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float fl=vnoise(ip.xz*.05-uTime*.4+position.xy*.25);
-      transformed+=(vec3(.5,.1,.3)*(fl-.4)*.55+normal*sin(uTime*2.6+position.x*3.+position.z*2.+ip.x)*.035)*uWind*smoothstep(1.,6.,position.y);`,
+    vPars: 'attribute float aShade; attribute vec3 aMid; varying float vS;',
+    // Every corner of a card gets the same push, worked out at its middle, so leaves sway without tearing.
+    vPos: `vS=aShade; vec3 ip=(instanceMatrix*vec4(0.,0.,0.,1.)).xyz; float fl=vnoise(ip.xz*.05-uTime*.4+aMid.xy*.25);
+      transformed+=(vec3(.5,.1,.3)*(fl-.4)*.55+normalize(aMid-vec3(0.,4.,0.))*sin(uTime*2.6+aMid.x*3.+aMid.z*2.+ip.x)*.035)*uWind*smoothstep(1.,6.,aMid.y);`,
     fPars: 'varying float vS;',
-    fColor: 'diffuseColor.rgb*=mix(.50,1.75,vS);',
+    fColor: `${CUT.replace('TEXELS', '512.')} diffuseColor.rgb*=mix(.50,1.75,vS);`,
     fLight: 'float back=pow(max(dot(normalize(vW-cameraPosition),uSun),0.),4.); outgoingLight+=diffuseColor.rgb*uSunCol*back*.55*clamp(vS,0.,1.);',
   });
   const bark = (c, birch) => toon({ color: c }, { relief: 'world', vPars: 'varying vec3 vN;', vNormal: VN, fPars: 'varying vec3 vN;',
     fColor: birch ? 'vec3 a; vec2 r=tri(vW*vec3(1.,.5,1.),normalize(vN),.8,3.,a); relief=a*.45; float g=vnoise(vec2((vW.x-vW.z)*2.6,vW.y*8.)); diffuseColor.rgb*=mix(1.,r.y*1.2,.45); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.05,.04,.035),smoothstep(.70,.80,g));'
       : 'vec3 a; vec2 r=tri(vW,normalize(vN),.72,3.,a); relief=a*1.5; diffuseColor.rgb*=r.y*1.35; vec3 m; vec2 t=tri(vW,normalize(vN),1.1,2.,m); float moss=smoothstep(.62,.78,vnoise(vW.xz*2.+vW.y*.6)+t.x*.25); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.17,.04)*t.y,moss*.8);' });
-  const add = (g, m, list, tint) => {
+  const add = (g, m, list, tint, shadow = true) => {
     if (!list.length) return;
     const mesh = new THREE.InstancedMesh(g, m, list.length);
     list.forEach((t, i) => {
       dummy.position.set(t.x, t.y - 0.25, t.z); dummy.rotation.set(0, t.yaw, 0); dummy.scale.setScalar(t.s); dummy.updateMatrix(); mesh.setMatrixAt(i, dummy.matrix);
       if (tint) mesh.setColorAt(i, tint(col, t));
     });
-    mesh.castShadow = mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh);
+    mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.computeBoundingSphere(); group.add(mesh);
   };
   // Four sectors per kind, so trees behind the camera can be skipped.
   const quads = l => [0, 1, 2, 3].map(q => l.filter(t => (t.x > 0) * 2 + (t.z > 0) === q));
@@ -356,22 +376,24 @@ export function makeTrees() {
       add(leaves, leafMat, q, (c, t) => gold ? c.setHSL(0.095 + (t.yaw % 1) * 0.05, 0.85, 0.42 + (t.s - 1) * 0.12) : c.setHSL(0.225 + (t.yaw % 1) * 0.055, 0.6, 0.25 + (t.s - 1) * 0.1));
     }
   }
-  // Pines: stacked skirts of needles.
-  const skirts = [];
-  for (let k = 0; k < 7; k++) {
-    const y = 1.6 + k * 1.15, R = 2.5 * (1 - k / 7.6), p = [], n = [], uv = [], sh = [], idx = [], S = 18;
-    for (let i = 0; i <= S; i++) {
-      const a = i / S * 6.2832 + k, jag = i % 2 ? 1 : 0.72, c = Math.cos(a), s = Math.sin(a);
-      p.push(c * 0.05, y + 1.75, s * 0.05, c * R * jag, y - (i % 2 ? 0.35 : 0), s * R * jag); n.push(c * 0.6, 0.8, s * 0.6, c * 0.85, 0.5, s * 0.85);
-      uv.push(0.5, 0.5, 0.5, 0.5); sh.push(0.3, i % 2 ? 0.95 : 0.5);
-      if (i < S) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+  // Pines: whorls of drooping boughs, each a card painted with needles, round a dark core that keeps the tree full from far away.
+  const boughs = { p: [], n: [], uv: [], sh: [], idx: [] }, core = [], WH = coarse ? 9 : 11, SEG = coarse ? 2 : 3;
+  for (let k = 0; k < WH; k++) {
+    const t = k / (WH - 1), y = 1.35 + t * 7.9, len = 2.75 * (1 - t) ** 0.82 + 0.42, num = t > 0.8 ? 5 : t > 0.45 ? 7 : 9;
+    for (let i = 0; i < num; i++) {
+      const a = (i + (k % 2) * 0.5 + (r() - 0.5) * 0.5) / num * 6.2832, L = len * (0.82 + r() * 0.32), w = L * 0.36 + 0.16, up = 0.30 + t * 0.35, droop = (0.62 - t * 0.30) * L, roll = (r() - 0.5) * 0.7, c = Math.cos(a), s = Math.sin(a), y0 = y + (r() - 0.5) * 0.35, b = boughs.p.length / 3;
+      for (let j = 0; j <= SEG; j++) { const u = j / SEG, d = 0.04 + u * L, h = y0 + up * u * L * 0.6 - droop * u * u + 0.10 * L * u ** 4; for (const v of [-1, 0, 1]) { boughs.p.push(c * d - s * v * w, h + (v ? -0.16 * w - 0.10 * u + v * roll * w * 0.5 : 0), s * d + c * v * w); const m = new V3(c * 0.62 - s * v * 0.35, 0.72, s * 0.62 + c * v * 0.35).normalize(); boughs.n.push(m.x, m.y, m.z); boughs.uv.push(u, 0.5 + v * 0.5); boughs.sh.push(0.12 + u * 0.72 + t * 0.12 + (v ? 0 : 0.06)); } }
+      for (let j = 0; j < SEG; j++) for (let v = 0; v < 2; v++) { const q = b + j * 3 + v; boughs.idx.push(q, q + 1, q + 3, q + 1, q + 4, q + 3); }
     }
-    skirts.push(geo(p, n, idx, { uv: [uv, 2], aShade: [sh, 1] }));
+    if (k < WH - 1) { const S = 9, R = len * 0.50, p = [], n = [], uv = [], sh = [], idx = []; for (let i = 0; i <= S; i++) { const a = (i % S) / S * 6.2832 + k, c = Math.cos(a), s = Math.sin(a), q = R * (i % 2 ? 1 : 0.7); p.push(c * 0.03, y + 1.15, s * 0.03, c * q, y - 0.30 - R * 0.18, s * q); n.push(c * 0.6, 0.8, s * 0.6, c * 0.8, 0.6, s * 0.8); uv.push(0.30, 0.5, 0.30, 0.5); sh.push(0.10, 0.16); if (i < S) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); } core.push(geo(p, n, idx, { uv: [uv, 2], aShade: [sh, 1] })); }
   }
-  const pines = TREES.filter(t => t.kind === 'pine'), needles = merge(skirts), pineTrunk = tube([new V3(0, -0.4, 0), new V3(0, 3, 0), new V3(0, 9, 0)], [0.36, 0.24, 0.05]);
-  const needleMat = toon({ side: THREE.DoubleSide }, { up: true, tex: [[2, 0.55, 1.1, 0.95]], vPars: 'attribute float aShade; varying float vS;', fPars: 'varying float vS;',
-    vPos: 'vS=aShade; transformed.xz+=vec2(.8,.5)*sin(uTime*1.1+instanceMatrix[3].x)*.012*position.y*uWind;', fColor: 'diffuseColor.rgb*=mix(.5,1.2,vS);' });
-  for (const q of quads(pines)) { add(pineTrunk, bark('#5d4433'), q); add(needles, needleMat, q, (c, t) => c.setHSL(0.37 + (t.yaw % 1) * 0.05, 0.42, 0.18 + (t.s - 1) * 0.06)); }
+  const pines = TREES.filter(t => t.kind === 'pine'), needles = merge([geo(boughs.p, boughs.n, boughs.idx, { uv: [boughs.uv, 2], aShade: [boughs.sh, 1] })]), heart = merge(core), pineTrunk = tube([new V3(0, -0.4, 0), new V3(0, 0.4, 0), new V3(0.05, 3, 0.02), new V3(0, 9.4, 0)], [0.46, 0.33, 0.24, 0.04], 9);
+  const needleMat = toon({ map: boughTexture(), alphaTest: 0.38, alphaToCoverage: true, side: THREE.DoubleSide }, { up: true, vPars: 'attribute float aShade; varying float vS;', fPars: 'varying float vS;',
+    vPos: 'vS=aShade; transformed.xz+=vec2(.8,.5)*sin(uTime*1.1+instanceMatrix[3].x)*.012*position.y*uWind; transformed.y+=sin(uTime*2.1+position.x*1.7+position.z*2.3+instanceMatrix[3].z)*.035*uWind*smoothstep(.3,.9,aShade);',
+    fColor: CUT.replace('TEXELS', '400.') + ' diffuseColor.rgb*=mix(vec3(.42,.50,.52),vec3(1.95,1.85,1.35),vS*vS)*(.82+.36*vnoise(vW.xz*1.3+vW.y));',
+    fLight: 'float back=pow(max(dot(normalize(vW-cameraPosition),uSun),0.),4.); outgoingLight+=diffuseColor.rgb*uSunCol*back*.35*vS;' });
+  const heartMat = toon({ side: THREE.DoubleSide }, { up: true, tex: [[2, 0.8, 1.2, 1.0]], vPars: 'attribute float aShade;', vPos: 'transformed.xz+=vec2(.8,.5)*sin(uTime*1.1+instanceMatrix[3].x)*.012*position.y*uWind;', fColor: 'diffuseColor.rgb*=.42;' });
+  for (const q of quads(pines)) { add(pineTrunk, bark('#5d4433'), q); const green = (c, t) => c.setHSL(0.335 + (t.yaw % 1) * 0.055, 0.40, 0.19 + (t.s - 1) * 0.06); add(needles, needleMat, q, green); add(heart, heartMat, q, green, false); }
   // Bushes along the wood edges.
   const bush = leafCloud([[0, 0.45, 0, 0.8], [0.7, 0.35, 0.2, 0.55], [-0.5, 0.3, 0.5, 0.55]], 34, 0.42, r), spots = [];
   for (const t of TREES) if (t.kind !== 'pine' && r() < 0.75) {
@@ -435,14 +457,8 @@ export function makeCaves(coarse = false) {
   });
 
   // Crystals in the chamber wake up when you explore a cave.
-  const r = rng(8), shard = new THREE.ConeGeometry(0.2, 1, 5, 1).translate(0, 0.5, 0), shards = [];
-  for (const c of CAVES) for (let k = 0; k < 6; k++) {
-    const a = 1.9 + k / 6 * 5.6, lx = Math.sin(a) * 6.2, lz = -2 + Math.cos(a) * 5.4; if (lz > 1.6) continue;
-    for (let j = 0; j < 4; j++) shards.push({ c, lx: lx + (r() - 0.5) * 1.1, lz: lz + (r() - 0.5) * 1.1, s: 0.6 + r() * 1.5, rx: (r() - 0.5) * 0.9, rz: (r() - 0.5) * 0.9 });
-  }
-  const crystal = instanced(shard, toon({ color: '#3f8f88' }, { vPars: 'attribute float aLit; varying float vLit; varying float vY;', vPos: 'vLit=aLit; vY=position.y;', fPars: 'varying float vLit; varying float vY;',
-    fLight: 'outgoingLight=outgoingLight*.12+vec3(.16,1.35,1.15)*vLit*(.35+vY*1.6);' }), shards, true);
-  shards.forEach((s, i) => place(crystal, i, s.c, s.lx, -0.1, s.lz, 0, s.s, s.rx, s.rz)); crystal.computeBoundingSphere();
+  const shards = crystalClusters(CAVES, coarse), cm = crystalMat();
+  const crystals = [3, 11, 24].map((seed, v) => { const list = shards.filter((_, i) => i % 3 === v), mesh = instanced(crystalShape(seed), cm, list, true); list.forEach((s, i) => place(mesh, i, s.c, s.lx, -0.06, s.lz, s.ry, s.s, s.rx)); mesh.computeBoundingSphere(); return { mesh, list }; });
 
   // Two stone braziers at every mouth. They burn once you have explored the cave.
   const pts = [[0, 0], [0.62, 0], [0.62, 0.2], [0.34, 0.42], [0.26, 1.0], [0.4, 1.25], [0.72, 1.4], [0.78, 1.68], [0.62, 1.68], [0.5, 1.5], [0, 1.5]].map(p => new THREE.Vector2(...p));
@@ -476,7 +492,7 @@ export function makeCaves(coarse = false) {
   const cv = document.createElement('canvas'); cv.width = 640; cv.height = 512;
   const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
   const uvFor = (g, i) => { const u = g.attributes.uv, cx = i % 5, cy = 3 - Math.floor(i / 5); for (let k = 0; k < u.count; k++) u.setXY(k, (cx + u.getX(k)) / 5, (cy + u.getY(k)) / 4); return g; };
-  const strip = g => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; };
+  const strip = g => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'aWood'].includes(k)) g.deleteAttribute(k); return g; };
   const slabs = [], digits = [], wood = [], text = [], m4 = new THREE.Matrix4(), e = new THREE.Euler();
   const put = (g, c, lx, y, lz, ry, rx = 0) => { const [x, z] = toWorld(c, lx, lz); e.set(rx, c.yaw + ry, 0, 'YXZ'); return strip(g).applyMatrix4(m4.makeRotationFromEuler(e).setPosition(x, c.y + y, z)); };
   for (const c of CAVES) {
@@ -486,17 +502,17 @@ export function makeCaves(coarse = false) {
     // One arrow board per trail, pointing along it.
     const px = 6.6, pz = 17.2, [wx, wz] = toWorld(c, px, pz);
     const gy = heightAt(wx, wz) - c.y; addSolid(wx, wz, 0.3, 3);
-    wood.push(put(tube([new V3(0, -0.3, 0), new V3(0, 3.3, 0)], [0.11, 0.09], 7).setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(32), 2)), c, px, gy, pz, 0));
+    for (const g of signPost(c.i * 3 + 1, ADJ[c.i].length, coarse)) wood.push(put(g, c, px, gy, pz, 0));
     ADJ[c.i].forEach((n, k) => {
       const t = trail(c.i, n), q = t[Math.min(5, t.length - 1)], dir = Math.atan2(q[0] - wx, q[1] - wz) - Math.PI / 2 - c.yaw;
-      const y = gy + 2.95 - k * 0.62, sh = new THREE.Shape([[-0.35, -0.25], [1.15, -0.25], [1.5, 0], [1.15, 0.25], [-0.35, 0.25]].map(p => new THREE.Vector2(...p)));
-      wood.push(put(new THREE.ExtrudeGeometry(sh, { depth: 0.09, bevelEnabled: false }).translate(0, 0, 0.08), c, px, y, pz, dir));
-      text.push(put(uvFor(new THREE.PlaneGeometry(0.72, 0.58), n).translate(0.5, 0, 0.178), c, px, y, pz, dir));
-      text.push(put(uvFor(new THREE.PlaneGeometry(0.72, 0.58), n).rotateY(Math.PI).translate(0.5, 0, 0.072), c, px, y, pz, dir));
+      const y = gy + 2.95 - k * 0.62, slant = Math.sin(c.i * 5 + k * 2.4) * 0.035;
+      for (const g of signBoard(c.i * 3 + k + 1)) wood.push(put(g.rotateZ(slant), c, px, y, pz, dir));
+      text.push(put(uvFor(new THREE.PlaneGeometry(0.72, 0.58), n).translate(0.5, 0, 0.176).rotateZ(slant), c, px, y, pz, dir));
+      text.push(put(uvFor(new THREE.PlaneGeometry(0.72, 0.58), n).rotateY(Math.PI).translate(0.5, 0, 0.074).rotateZ(slant), c, px, y, pz, dir));
     });
   }
   const slab = new THREE.Mesh(merge(slabs), toon({ color: '#857b6e' }, { tex: [[0, 0.33, 0.7, 0.85]] }));
-  const board = new THREE.Mesh(merge(wood), toon({ color: '#8a6038', side: THREE.DoubleSide }, { relief: 'view', fColor: `vec2 u=vec2(vW.y*1.5,(vW.x+vW.z)*.42); vec4 w=tx(u,dFdx(u),dFdy(u),6.); diffuseColor.rgb*=w.w*1.35; relief=normalize(mat3(viewMatrix)*vec3(0.,1.,0.))*w.x*.8;`, shine: 0.12 }));
+  const board = new THREE.Mesh(merge(wood), signMat());
   slab.castShadow = board.castShadow = slab.receiveShadow = board.receiveShadow = true;
   const ink = (color, glow) => { const m = toon({ map: tex, color, alphaTest: 0.3 }, { fLight: `outgoingLight=max(outgoingLight,diffuseColor.rgb*${glow});` }); return m; };
   group.add(slab, board, new THREE.Mesh(merge(digits), ink('#fff1cf', 0.55)), new THREE.Mesh(merge(text), ink('#fff6df', 0.4)));
@@ -537,7 +553,7 @@ export function makeCaves(coarse = false) {
         groundUniforms.uCaves.value[i].z = lit[i];
       }
       rockMeshes.forEach(({ mesh, list }) => setAttr(mesh, i => lit[list[i].i]));
-      setAttr(crystal, i => lit[shards[i].c.i]); setAttr(flame, i => lit[spots[i][0].i]); setAttr(veils, i => veil[curtains[i][0].i]);
+      crystals.forEach(({ mesh, list }) => setAttr(mesh, i => lit[list[i].c.i])); setAttr(flame, i => lit[spots[i][0].i]); setAttr(veils, i => veil[curtains[i][0].i]);
     },
   };
 }

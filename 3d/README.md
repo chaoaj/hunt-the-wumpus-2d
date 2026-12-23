@@ -4,7 +4,13 @@ An open-valley 3D version of [Hunt the Wumpus](../README.md), built with [Three.
 
 It runs on a desktop or laptop with a mouse and keyboard or a game controller, and on phones and tablets with touch.
 
-## Running it
+- **Play it:** [3D version](https://chaoaj.github.io/hunt-the-wumpus-2d/3d/) (production)
+- **Also:** [2D version](https://chaoaj.github.io/hunt-the-wumpus-2d/), which works fully with a screen reader
+- **Code:** [github.com/chaoaj/hunt-the-wumpus-2d](https://github.com/chaoaj/hunt-the-wumpus-2d)
+
+GitHub Pages updates the production page a minute or two after you push.
+
+## Running it locally
 
 Browsers block JavaScript modules on pages opened straight from disk, so serve the repo folder:
 
@@ -108,11 +114,20 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 
 ## How the surfaces work
 
-1. `makeTextures()` in `js/textures.js` paints nine repeating textures with a shader when the game starts. Each pixel stores a height, a tilt (a normal map) and a tone.
+1. `makeTextures()` in `js/textures.js` paints eleven repeating textures with a shader when the game starts. Each pixel stores a height, a tilt (a normal map) and a tone.
 2. `tri()` in `js/materials.js` lays a texture on any shape without UV coordinates. It reads the texture from the front, side and top, and blends by which way the surface faces. This is triplanar mapping.
 3. The tilt bends the surface normal, so light picks out cracks, pebbles and threads that aren't in the mesh.
 4. On the trails, the shader also slides the dirt texture by its own height as you look across it, so pebbles seem to stand up. This is parallax mapping.
-5. `js/post.js` darkens corners and places where things touch, using the depth of nearby pixels. This is ambient occlusion. **Low** graphics turns it off.
+5. The wumpus's fur is 26 thin copies of his body, each a little larger. Every copy draws only the hairs long enough to reach it. This is shell rendering.
+6. Fur, leaves and pine needles have part-transparent edges, which anti-aliasing blends into smooth outlines. This is alpha to coverage. **Low** graphics has no anti-aliasing, so edges are rougher there.
+7. `js/post.js` darkens corners and places where things touch, using the depth of nearby pixels. This is ambient occlusion. **Low** graphics turns it off.
+
+## How the scenery works
+
+- **Mountains.** `raw()` in `js/world.js` gives the height of any point, from the lake to the peaks. The valley and the mountains are separate meshes built from that one function, so they meet without a gap or an overlap.
+- **Birds.** `js/birds.js` gives each bird a path. The shader compares where it was, is and will be to find its heading and how far to bank. Geese fly in two Vs, hawks circle and mostly glide, and swallows skim the lake.
+- **Crystals.** The shader follows your line of sight a short way into the stone and adds up the cracks and cloudy patches it meets, so they seem to sit inside.
+- **Signposts.** Each vertex knows its place along and across the grain, so the wood lines follow the plank and bend round knots.
 
 ## Accessibility
 
@@ -130,9 +145,11 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 | `js/rules.js` | The rules, with no graphics. Ported from `sketch.js` |
 | `js/world.js` | Heights, trails and where things grow, as plain numbers |
 | `js/cavesdf.js` | The cave shape as a signed distance function. It builds the mesh and handles collisions |
-| `js/land.js` | Ground, lake, grass, trees, rocks and caves |
+| `js/land.js` | Ground, mountains, lake, grass, trees, rocks and caves |
+| `js/props.js` | Crystals and signposts |
+| `js/birds.js` | Geese, hawks and swallows |
 | `js/materials.js` | Shared cel shading, haze and cloud shadows |
-| `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood and sand textures, painted by the graphics card at start-up |
+| `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood, sand, knit and quilting textures, painted by the graphics card at start-up |
 | `js/sky.js`, `js/post.js` | Sky and time of day. Contact shading, glow, light shafts and colour |
 | `js/face.js` | The ranger's sculpted face, eyes, hair and goatee |
 | `js/actors.js` | The ranger, the wumpus, the bats and dust |

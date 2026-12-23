@@ -29,14 +29,26 @@ export const toLocal = (c, x, z) => { const dx = x - c.x, dz = z - c.z; return [
 export const toWorld = (c, lx, lz) => [c.x + lx * c.cos + lz * c.sin, c.z - lx * c.sin + lz * c.cos];
 
 // ---------- HEIGHT ----------
-function raw(x, z) {
+// Ridged noise: sharp crests with gullies running down from them, like worn-down mountains.
+function ridges(x, z, oct) {
+  let s = 0, a = 0.5, w = 1;
+  for (let i = 0; i < oct; i++) { const v = noise2(x, z); let n = 1.06 - Math.sqrt(v * v + 0.008) * 1.35; n = Math.max(0, n); n *= n * w; s += n * a; w = clamp(n * 1.6); x = x * 2.07 + 13.7; z = z * 2.07 - 8.3; a *= 0.41; }
+  return s;
+}
+// The mountains: nothing inside the playable valley, rugged foothills along its rim, then high peaks behind.
+function mountains(x, z, d) {
+  if (d < 236) return 0;
+  const wx = x + 26 * noise2(x * 0.009 + 5, z * 0.009), wz = z + 26 * noise2(x * 0.009, z * 0.009 + 11), oct = d > 420 ? 5 : 6;
+  return smooth(236, 330, d) * (ridges(wx * 0.013, wz * 0.013, oct - 1) - 0.25) * 40 + smooth(300, 680, d) * (ridges(wx * 0.0040 + 40, wz * 0.0040, oct) * 235 + 26 + 50 * fbm2(x * 0.003, z * 0.003, 2));
+}
+export function raw(x, z) {
   const d = Math.hypot(x, z);
   let h = 8.5 + fbm2(x * 0.0065 + 3, z * 0.0065 - 7, 4) * 17 + fbm2(x * 0.03, z * 0.03, 2) * 1.3;
   h = 2.6 + Math.log(1 + Math.exp((h - 2.6) * 0.9)) / 0.9;                 // keep dry land above the lake
   h = lerp(h, 3.6, smooth(105, 48, d) * 0.72);                              // land dips toward the middle
   h = lerp(h, -4.6, smooth(44, 6, d + noise2(x * 0.06, z * 0.06) * 6));    // and there is a lake at the bottom
   const e = smooth(205, 318, d);
-  return h + e * e * (62 + 26 * Math.abs(fbm2(x * 0.018, z * 0.018, 4)) * 2) + e * 6 * fbm2(x * 0.05, z * 0.05, 3);
+  return h + e * e * (62 + 26 * Math.abs(fbm2(x * 0.018, z * 0.018, 4)) * 2) + e * 6 * fbm2(x * 0.05, z * 0.05, 3) + mountains(x, z, d);
 }
 for (const c of CAVES) c.y = Math.max(4, raw(c.x, c.z));
 
