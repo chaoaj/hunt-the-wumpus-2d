@@ -26,6 +26,10 @@ import { clamp, damp, dampAngle, lerp, smooth, wrapAngle } from './util.js';
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const canvas = $('view');
 
+// The game's version, shown on the title screen. Raise it with every update you publish: 1.1, 1.2 and so on.
+export const VERSION = '1.0';
+$('version').textContent = `Version ${VERSION}`;
+
 // ---------- OPTIONS ----------
 const options = { quality: 'auto', sens: 1, vol: 0.7, invert: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, names: false, clock: true };
 try { Object.assign(options, JSON.parse(localStorage.getItem('wumpus-3d') || '{}')); } catch { /* private browsing */ }

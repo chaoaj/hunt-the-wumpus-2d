@@ -20,6 +20,12 @@ python3 -m http.server 8000
 
 Then open <http://localhost:8000/3d/>. Nothing needs to be built or installed, and nothing loads from another site.
 
+## Version
+
+The title screen shows the version, starting at 1.0. To raise it, change `VERSION` near the top of `js/main.js` whenever you publish an update.
+
+If the live page still shows the old number a few minutes after a push, your browser has kept old files. Reload with <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> on Windows).
+
 ## Rules
 
 They match the 2D game: 20 caves with 3 trails each, 1 wumpus, 2 caves of super bats, 2 bottomless pits and 5 arrows. The numbers are shuffled every game. These things differ:
