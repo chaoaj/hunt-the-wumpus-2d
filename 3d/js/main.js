@@ -30,9 +30,10 @@ const canvas = $('view');
 const options = { quality: 'auto', sens: 1, vol: 0.7, invert: false, calm: matchMedia('(prefers-reduced-motion: reduce)').matches, names: false, clock: true };
 try { Object.assign(options, JSON.parse(localStorage.getItem('wumpus-3d') || '{}')); } catch { /* private browsing */ }
 const TIERS = {
-  low: { grass: 0.25, msaa: 0, ratio: 0.8, shadow: 1024, contact: false }, medium: { grass: 0.55, msaa: 2, ratio: 1, shadow: 2048 },
+  low: { grass: 0.25, msaa: 0, ratio: 0.8, shadow: 1024, contact: false }, medium: { grass: 0.4, msaa: 2, ratio: 1, shadow: 2048, shadowEvery: 2 },
   phone: { grass: 0.4, msaa: 2, ratio: 1.5, shadow: 1024, contact: false, shadowEvery: 2 },      // what Automatic starts with on a phone or tablet
-  high: { grass: 1, msaa: 4, ratio: 1.25, shadow: 2048 }, ultra: { grass: 1, msaa: 4, ratio: 2, shadow: 4096 },
+  high: { grass: 0.6, msaa: 4, ratio: 1.1, shadow: 2048, shadowEvery: 2 },                         // meant to run cool on a laptop
+  ultra: { grass: 1, msaa: 4, ratio: 2, shadow: 4096, free: true },                                // free: as many frames a second as the screen can show
 };
 
 // ---------- SET THE STAGE ----------
@@ -61,19 +62,20 @@ async function build() {
 
 // ---------- GRAPHICS SETTINGS ----------
 const tier = () => TIERS[options.quality] || (PHONE ? TIERS.phone : TIERS.high);
+let last = 0, frameNo = 0, drawn = -1e4;                             // drawn: when the last picture was finished
 let scaleNow = 1, grassNow = 1, frameMs = 16, sinceTune = 0;
 function applyQuality() {
   const t = tier(), ratio = Math.min(devicePixelRatio || 1, t.ratio) * (options.quality === 'low' ? 0.8 : 1) * scaleNow;
   const w = Math.max(320, Math.round(innerWidth * ratio)), h = Math.max(200, Math.round(innerHeight * ratio));
   renderer.setSize(w, h, false); post.setSize(w, h, t.msaa, t.contact !== false && scaleNow > 0.7); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  grass.userData.set(t.grass * grassNow);
+  grass.userData.set(t.grass * grassNow); drawn = -1e4;
   if (sky.sun.shadow.mapSize.x !== t.shadow) { sky.sun.shadow.mapSize.set(t.shadow, t.shadow); sky.sun.shadow.map?.dispose(); sky.sun.shadow.map = null; }
 }
 // Automatic graphics: if frames are slow, draw fewer pixels, then less grass. Climb back when there is room.
 function tune(ms, dt) {
   frameMs = lerp(frameMs, Math.min(ms, 100), 0.05); sinceTune += dt; if (options.quality !== 'auto' || sinceTune < 1.6 || document.hidden) return;
   if (frameMs > 21 && (scaleNow > 0.56 || grassNow > 0.3)) { if (scaleNow > 0.72) scaleNow -= 0.1; else if (grassNow > 0.5) grassNow -= 0.25; else if (scaleNow > 0.56) scaleNow -= 0.08; else grassNow = 0.25; }
-  else if (frameMs < 11 && scaleNow < 1) scaleNow = Math.min(1, scaleNow + 0.06); else return;
+  else if (frameMs < 17.5 && scaleNow < 1 && sinceTune > 15) scaleNow = Math.min(1, scaleNow + 0.06); else return;
   sinceTune = 0; applyQuality();
 }
 function applyOptions() {
@@ -373,11 +375,13 @@ let miniT = 0;
 function flyover(dt) {
   introT += options.calm ? 0 : dt * 0.028; const a = introT + 0.55, r = 118; EYE.set(Math.cos(a) * r, 0, Math.sin(a) * r); EYE.y = heightAt(EYE.x, EYE.z) + 17; const b = a + 1.15; LOOK.set(Math.cos(b) * 60, 9, Math.sin(b) * 60); camera.position.copy(EYE); camera.lookAt(LOOK); const fov = widen(50, camera.aspect); if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); } camera.updateMatrixWorld(); if (options.calm) sky.escort.hide(); else sky.escort.ride(camera, t2.set(-Math.sin(a), 0, Math.cos(a))); caves.update(dt); sky.follow(t1.lerpVectors(EYE, LOOK, 0.4)); G.uPlayer.value.set(0, -99, 0);
 }
-let last = 0, frameNo = 0;
 function frame(now) {
-  requestAnimationFrame(frame); if (game.manual) return; const ms = last ? now - last : 16; last = now;
+  requestAnimationFrame(frame); if (game.manual) return; const ms = last ? now - last : 16;
+  if (ms < 10.5 && !tier().free) return; last = now;                  // about 60 pictures a second is plenty, even on a 120 Hz screen
   pad.poll(Math.min(ms / 1000, 0.05), !!archery.lock);
-  if (!paused || state === 'title') { const dt = Math.min(ms / 1000, 0.05); update(dt); tune(ms, dt); } input.endFrame(); renderer.info.reset(); const every = tier().shadowEvery || 1; renderer.shadowMap.autoUpdate = every === 1; if (every > 1 && frameNo++ % every === 0) renderer.shadowMap.needsUpdate = true; post.render(scene, camera);
+  if (!paused || state === 'title') { const dt = Math.min(ms / 1000, 0.05); update(dt); tune(ms, dt); } input.endFrame();
+  if (paused && state !== 'title' && now - drawn < 500) return; drawn = now;      // nothing moves behind a menu, so rest
+  renderer.info.reset(); const every = tier().shadowEvery || 1; renderer.shadowMap.autoUpdate = every === 1; if (every > 1 && frameNo++ % every === 0) renderer.shadowMap.needsUpdate = true; post.render(scene, camera);
 }
 
 $('start').onclick = () => { sound.start(); $('title').hidden = true; $('hud').hidden = false; newHunt(); resume(); };

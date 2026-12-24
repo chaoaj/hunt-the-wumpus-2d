@@ -155,6 +155,6 @@ function makeEscort() {
 }
 export function makeBirds() {
   const r = rng(77), group = new THREE.Group(), wedge = (which, n) => Array.from({ length: n }, (_, i) => [which, Math.ceil(i / 2) * (i % 2 ? 1 : -1) || 0, r(), r()]);
-  group.add(flock('goose', goose().done([...wedge(0, 11), ...wedge(1, 7)])), flock('hawk', hawk().done([0, 1, 2, 3].map(i => [r(), i % 2, (i + r() * .6) / 4, r()]))), flock('swallow', swallow().done(Array.from({ length: 12 }, () => [r(), r(), r(), r()]))));
+  group.add(flock('goose', goose().done([...wedge(0, 7), ...wedge(1, 5)])), flock('hawk', hawk().done([0, 1, 2].map(i => [r(), i % 2, (i + r() * .6) / 3, r()]))), flock('swallow', swallow().done(Array.from({ length: 4 }, () => [r(), r(), r(), r()]))));
   const escort = makeEscort(); group.add(escort.group); return { group, escort };
 }

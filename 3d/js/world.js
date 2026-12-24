@@ -153,7 +153,7 @@ for (let n = 0; n < 9000 && TREES.length < 620; n++) {
   splat(SHADE, x, z, kind === 'pine' ? 3 : 4.6, 0.75);
   splat(FOREST, x, z, 7, 0.9);
 }
-for (let n = 0; n < 4000 && BOULDERS.length < 230; n++) {
+for (let n = 0; n < 4000 && BOULDERS.length < 150; n++) {
   const a = rand() * 6.283, d = Math.sqrt(rand()) * 250, x = Math.cos(a) * d, z = Math.sin(a) * d, y = heightAt(x, z);
   if (y < -1.5 || paintAt(DIRT, x, z) > 0.05 || !clearOf(x, z, 7)) continue;
   const s = 0.35 + rand() ** 3 * 2.2;

@@ -60,7 +60,7 @@ export function makeSky(scene) {
   dome.frustumCulled = false; dome.renderOrder = -1; scene.add(dome);
 
   // Pollen by day, fireflies by night: specks that wrap around the camera.
-  const n = 420, r = rng(4), a = new Float32Array(n * 3), motesGeo = new THREE.BufferGeometry();
+  const n = 220, r = rng(4), a = new Float32Array(n * 3), motesGeo = new THREE.BufferGeometry();
   for (let i = 0; i < n * 3; i++) a[i] = r() * 44;
   motesGeo.setAttribute('position', new THREE.BufferAttribute(a, 3));
   const motes = new THREE.Points(motesGeo, new THREE.ShaderMaterial({

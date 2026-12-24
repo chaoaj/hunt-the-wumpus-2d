@@ -125,7 +125,7 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 ## How the scenery works
 
 - **Mountains.** `raw()` in `js/world.js` gives the height of any point, from the lake to the peaks. The valley and the mountains are separate meshes built from that one function, so they meet without a gap or an overlap.
-- **Birds.** `js/birds.js` gives each bird a path. The shader compares where it was, is and will be to find its heading and how far to bank. Geese fly in two Vs, hawks circle and mostly glide, and swallows skim the lake. The feathers are drawn by the shader, row by row. Two hawks and a skein of geese fly beside the camera on the title screen, unless reduced motion is on.
+- **Birds.** `js/birds.js` gives each bird a path. The shader compares where it was, is and will be to find its heading and how far to bank. Geese fly in two small Vs, hawks circle and mostly glide, and swallows skim the lake. The feathers are drawn by the shader, row by row. Two hawks and a skein of geese fly beside the camera on the title screen, unless reduced motion is on.
 - **Pits.** The floor is cut into slabs by giving each point to its nearest seed (a Voronoi pattern). The slabs let go from the middle outwards and fall with you down a shaft carved from 3D noise. With reduced motion on, the camera stays at the top and the scene fades early.
 - **Crystals.** The shader follows your line of sight a short way into the stone and adds up the cracks and cloudy patches it meets, so they seem to sit inside.
 - **Signposts.** Each vertex knows its place along and across the grain, so the wood lines follow the plank and bend round knots.
@@ -140,7 +140,14 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 - Trees, brambles, boulders, caves and crystals out of view are skipped, unless their shadow could reach into it. Distant ones swap to a simpler shape.
 - The mountains are cut into slices, so those behind you aren't drawn.
 
-On **Automatic** graphics, the game also draws fewer pixels, then less grass, if frames are slow.
+It also tries not to work harder than it needs to, so laptop fans stay quiet:
+
+- It draws about 60 pictures a second, even on a 120 Hz screen. **Ultra** has no such limit.
+- Behind a menu, it draws only twice a second.
+- Shadows are redrawn every other picture, except on **Ultra** and **Low**.
+- On **Automatic**, it draws fewer pixels, then less grass, if frames are slow.
+
+If your fan still spins up, choose **Medium** in **Options**.
 
 ## Using the ranger in another project
 

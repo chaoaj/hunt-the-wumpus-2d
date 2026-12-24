@@ -271,7 +271,7 @@ export function makeGrass(quality) {
   const stoneG = new THREE.IcosahedronGeometry(1, 1), sp = stoneG.attributes.position; stoneG.deleteAttribute('uv');
   for (let i = 0; i < sp.count; i++) { const x = sp.getX(i), y = sp.getY(i), z = sp.getZ(i), n = 1 + noise3(x * 1.4 + 9, y * 1.4, z * 1.4) * 0.45; sp.setXYZ(i, x * n, y * n * 0.62, z * n); }
   stoneG.computeVertexNormals(); stoneG.setIndex([...Array(sp.count).keys()]);
-  const stones = field(3400, 46, stoneG, 12, toon({}, {
+  const stones = field(2200, 46, stoneG, 12, toon({}, {
     vWorld: true, tex: [[1, 0.6, 0.6, 0.5]],
     vPars: 'attribute vec2 aOff; attribute vec4 aRnd; varying float vR;',
     vNormal: `${FIELD(46, null, '1.')} vec4 mk=texture2D(uMask,worldUv(wp)); float on=smoothstep(.35,.6,mk.r)*step(.5,mk.a)*step(.80-.55*smoothstep(.95,.6,mk.r),aRnd.y)*smoothstep(23.,17.,dc);
@@ -376,7 +376,7 @@ export function makeTrees(coarse = false) {
   group.add(crowd([{ near: pineTrunk, mat: bark('#5d4433') }, { near: needles, far: thin, mat: needleMat, tint: green }, { near: heart, mat: heartMat, tint: green, shadow: false }], stand(pines, 5, 6), REACH, 30).group);
   // Blackberry brambles along the wood edges. They swap to a lighter version when you are far off.
   const spots = [], near = [bramble(5), bramble(23)], away = [bramble(5, true), bramble(23, true)], thorny = bushMat(CUT);
-  for (const t of TREES) if (t.kind !== 'pine' && r() < 0.75) {
+  for (const t of TREES) if (t.kind !== 'pine' && r() < 0.5) {
     const a = r() * 6.28, d = 2 + r() * 4, x = t.x + Math.cos(a) * d, z = t.z + Math.sin(a) * d;
     if (paintAt(DIRT, x, z) < 0.03 && heightAt(x, z) > 1.2) spots.push({ x, y: heightAt(x, z), z, s: 0.95 + r() * 0.6, yaw: r() * 6 });
   }
