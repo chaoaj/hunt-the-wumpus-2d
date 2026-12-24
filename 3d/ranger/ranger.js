@@ -123,11 +123,20 @@ export class Ranger {
     };
     this.legL = leg(1); this.legR = leg(-1); bake(torso);
 
-    // Quiver and bow are worn over the cape, so they sit clear of it. The bow hangs outside the quiver.
-    const quiver = this.quiverAt = joint(torso, -0.07, 0.28, -0.345); quiver.rotation.z = -0.5; quiver.rotation.x = -0.05;
+    // Quiver and bow are worn over the cape, so they sit clear of it.
+    const quiver = this.quiverAt = joint(torso, -0.07, 0.28, -0.292); quiver.rotation.z = -0.5; quiver.rotation.x = -0.05;
     mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.46, 24), leather, quiver); for (const y of [-0.17, -0.02, 0.15]) mesh(new THREE.CylinderGeometry(0.0665 + y * 0.034, 0.0655 + y * 0.034, 0.022, 24, 1, true), black, quiver, 0, y, 0); for (let k = 0; k < 5; k++) mesh(new THREE.SphereGeometry(0.0055, 8, 6), brass, quiver, Math.sin(k * 1.257) * 0.0725, 0.15, Math.cos(k * 1.257) * 0.0725); mesh(new THREE.TorusGeometry(0.07, 0.012, 6, 12).rotateX(Math.PI / 2), cream, quiver, 0, 0.23, 0);
-    this.quiver = [0, 1, 2, 3, 4].map(k => { const a = arrowMesh(); a.rotation.x = Math.PI / 2; a.position.set(Math.cos(k * 1.26) * 0.035, 0.5, Math.sin(k * 1.26) * 0.035); a.scale.setScalar(0.78); quiver.add(a); return a; }); bake(quiver);
-    this.backBow = makeBow(); this.backBow.position.set(0.0, 0.26, -0.445); this.backBow.rotation.set(0, 0, 0.6); this.backBow.scale.z = 0.3; torso.add(this.backBow);
+    this.quiver = [0, 1, 2, 3, 4].map(k => { const a = arrowMesh(); a.rotation.x = Math.PI / 2; a.position.set(Math.cos(k * 1.26) * 0.025, 0.5, Math.sin(k * 1.26) * 0.025); a.scale.setScalar(0.78); quiver.add(a); return a; });
+    bake(quiver);
+    // When it isn't in use, the bow is turned sideways and strapped along the quiver. Each strap is pulled tight around both,
+    // so it follows whichever of the two sticks out further in each direction.
+    this.straps = joint(quiver, 0, 0, 0); const GRIP = [-0.05, -0.108];
+    for (const y of [-0.10, 0.07]) {
+      const wide = 0.072 + (y > 0 ? 0.002 : -0.003), thick = 0.0335, loop = [...Array(33)].map((_, i) => { const t = i / 16 * Math.PI, c = Math.cos(t), z = Math.sin(t), out = c * GRIP[0] + z * GRIP[1] + thick > wide; return out ? v3(GRIP[0] + c * thick, 0, GRIP[1] + z * thick) : v3(c * wide, 0, z * wide); });
+      mesh(tube(loop, Array(33).fill(0.005), 6), black, this.straps, 0, y, 0).scale.y = 2.6;
+    }
+    bake(this.straps);
+    this.backBow = makeBow(); this.backBow.position.set(-0.05, -0.015, -0.108); this.backBow.rotation.y = -Math.PI / 2; quiver.add(this.backBow);
     this.rig = joint(g, 0, 1.4, 0); this.bow = makeBow(); this.rig.add(this.bow); this.nocked = arrowMesh(); this.bow.add(this.nocked);
 
     // The sail for gliding: a stretched leaf with wooden ribs.
@@ -225,7 +234,7 @@ export class Ranger {
     this.scarf.forEach((j, k) => { j.rotation.x = -0.05 - lean * 0.6 - Math.abs(Math.sin(this.t * (3 + mv * 5) + k)) * (0.02 + mv * 0.09); j.rotation.z = Math.sin(this.t * (2 + mv * 4) + k * 2) * (0.03 + mv * 0.06); });
 
     // Aiming: left arm holds the bow out, right hand draws the string to the cheek.
-    this.bow.visible = a > 0.35; this.backBow.visible = !this.bow.visible; this.nocked.visible = s.hasArrow && s.draw > 0;
+    this.bow.visible = a > 0.35; this.backBow.visible = this.straps.visible = !this.bow.visible; this.nocked.visible = s.hasArrow && s.draw > 0;
     if (a > 0.02) {
       const pull = s.draw, D = dir2.set(0, Math.sin(s.pitch), Math.cos(s.pitch));
       this.rig.position.set(0.05, 1.415, 0.1); this.rig.rotation.x = -s.pitch; this.bow.position.set(0, 0, 0.62); this.bow.rotation.z = -0.22;
@@ -268,8 +277,8 @@ export class Ranger {
       p.applyMatrix4(W);
       // Now in the torso's space, where the gear doesn't move: each piece holds down the cloth beneath it.
       p.applyMatrix4(back); let hold = p.y > 0.37 ? -0.205 : -9;
-      const qx = p.x + 0.07, qy = p.y - 0.28, across = Math.abs(qx * 0.8776 - qy * 0.4794), along = -qx * -0.4794 + qy * 0.8776; if (across < 0.135 && along > -0.33 && along < 0.40) hold = Math.max(hold, lerp(-0.252, -0.285, smooth(0.075, 0.135, across)));
-      if (bow) { const bx = p.x, by = p.y - 0.26, off = Math.abs(bx * 0.8253 + by * 0.5646), up = -bx * 0.5646 + by * 0.8253; if (off < 0.10 && Math.abs(up) < 0.74) hold = Math.max(hold, -0.395); }
+      const qx = p.x + 0.07, qy = p.y - 0.28, across = Math.abs(qx * 0.8776 - qy * 0.4794), along = -qx * -0.4794 + qy * 0.8776; if (across < 0.135 && along > -0.33 && along < 0.40) hold = Math.max(hold, lerp(-0.202, -0.235, smooth(0.075, 0.135, across)));
+      if (bow && across < 0.17 && Math.abs(along) < 0.74) hold = Math.max(hold, -0.315);
       if (p.z < hold) { p.z = hold; hit = true; }
       p.applyMatrix4(m); cp[k].copy(p); if (hit) cq[k].lerp(p, 0.35);                      // rub, so it settles instead of jittering
     }

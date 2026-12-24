@@ -134,11 +134,12 @@ export class Archery {
     const m = new THREE.Matrix4(); for (let k = 0; k < 26; k++) this.dots.setMatrixAt(k, m.makeScale(0, 0, 0));
     this.velocity(n2, this.draw); this.trace(this.bow(tmp2), n2, 2, (k, p) => { const s = 0.4 + p.distanceTo(this.camera.position) * 0.05; this.dots.setMatrixAt(k, m.makeScale(s, s, s).setPosition(p)); }); this.dots.instanceMatrix.needsUpdate = true;
   }
+  // Loose an arrow. aim remembers the cave it was meant for, or -1.
   shoot() {
     const mesh = this.pool.pop() || arrowMesh(), v = this.velocity(new THREE.Vector3(), this.draw), p = this.bow(new THREE.Vector3());
     mesh.position.copy(p); mesh.quaternion.setFromUnitVectors(Z, n.copy(v).normalize()); mesh.scale.setScalar(1.25); this.scene.add(mesh);
     const tail = new THREE.Mesh(this.trailGeo, this.trailMat); tail.scale.z = 0.01; mesh.add(tail);
-    this.flying.push({ mesh, tail, p, v, age: 0, aim: this.target?.kind === 'cave' && this.onTarget() ? this.target.i : -1 });      // aim: the cave it was meant for this.player.shake = Math.max(this.player.shake, 0.22); this.events.shot?.(this.draw);
+    this.flying.push({ mesh, tail, p, v, age: 0, aim: this.target?.kind === 'cave' && this.onTarget() ? this.target.i : -1 }); this.player.shake = Math.max(this.player.shake, 0.22); this.events.shot?.(this.draw);
   }
   // Move real arrows. Runs even when the bow is down.
   fly(dt) {

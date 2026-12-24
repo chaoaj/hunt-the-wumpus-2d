@@ -2,7 +2,7 @@
 // what happens when you walk into a cave, when an arrow lands, and how a hunt ends.
 import * as THREE from 'three';
 import { G } from './materials.js';
-import { Rules, ADJ } from './rules.js';
+import { Rules, ADJ, ARROWS } from './rules.js';
 import { CAVES, heightAt, toWorld, trail, paintAt, DIRT, solidsNear } from './world.js';
 import { makeMaps, makeGround, makeLake, makeGrass, makeTrees, makeBoulders, makeCaves, groundUniforms } from './land.js';
 import { makeSky } from './sky.js';
@@ -27,7 +27,7 @@ const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const canvas = $('view');
 
 // The game's version, shown on the title screen. Raise it with every update you publish: 1.1, 1.2 and so on.
-export const VERSION = '1.0';
+export const VERSION = '1.1';
 $('version').textContent = `Version ${VERSION}`;
 
 // ---------- OPTIONS ----------
@@ -186,7 +186,7 @@ function connect() {
     canDraw: () => { if (rules.arrows > 0) return true; hud.say('Your quiver is empty.'); return false; },
     draw: () => sound.draw(), away: () => hud.say('You put the arrow away.', 2), lock: () => sound.lock(), nothing: () => hud.say('Nothing to lock on to in that direction.', 2),
     shot: p => { rules.arrows--; hero.setQuiver(rules.arrows); hud.vitals(); sound.shoot(p); pad.rumble(0.25, 0.6, 90); },
-    picked: () => { rules.arrows++; hero.setQuiver(rules.arrows); hud.vitals(); sound.pick(); hud.say(`Arrow recovered. You have ${rules.arrows}.`, 2.5); },
+    picked: () => { rules.arrows = Math.min(ARROWS, rules.arrows + 1); hero.setQuiver(rules.arrows); hud.vitals(); sound.pick(); hud.say(`Arrow recovered. You have ${rules.arrows}.`, 2.5); },
     landed: (r, p, aim = -1) => {
       if (rules.result) return;
       if (r.hit === 'cave') return arrowInCave(r.i);
