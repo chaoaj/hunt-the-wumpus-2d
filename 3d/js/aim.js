@@ -1,6 +1,6 @@
 // The targeting system: finding targets, locking on, working out the arc, and flying arrows.
 import * as THREE from 'three';
-import { arrowMesh } from './actors.js';
+import { arrowMesh } from '../ranger/ranger.js';
 import { clamp, dampAngle, damp, wrapAngle } from './util.js';
 import { CAVES, EDGE, heightAt, solidsNear, WATER, toLocal } from './world.js';
 import { cragAt, caveInside, mouthPoint, hollow } from './cavesdf.js';

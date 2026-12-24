@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { toon } from './materials.js';
 import { crystalShape, crystalMat } from './props.js';
-import { merge, tube } from './land.js';
+import { merge, tube } from '../ranger/shapes.js';
 import { clamp, lerp, noise3, rng, smooth } from './util.js';
 
 const V3 = THREE.Vector3, DEEP = 150, GEMS = 12;
@@ -95,7 +95,7 @@ export function makePits(coarse) {
     group, shafts,
     // Set the scene in one pit. x, y, z is the middle of the cave floor there.
     open(x, y, z) { set.position.set(x, y, z); set.visible = true; U.uPit.value.set(x, y, z); gems.forEach((g, i) => U.uGem.value[i].set(g.x + x, g.y + y, g.z + z)); },
-    near(p) { for (const s of shafts) s.visible = Math.hypot(p.x - s.position.x, p.z - s.position.z) < 60; },      // a shaft can only be seen from inside its cave
+    near(p) { for (const s of shafts) s.visible = Math.hypot(p.x - s.position.x, p.z - s.position.z) < 32; },      // a shaft can only be seen from inside its cave
     close() { set.visible = false; U.uPit.value.y = -999; U.uGem.value.forEach(g => { g.y = -9999; }); },
     update(t, camera) {
       cam.copy(camera.position).sub(set.position); beam.material.uniforms.t.value = t;

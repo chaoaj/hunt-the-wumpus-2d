@@ -1,6 +1,6 @@
 // A super bat. The wing is a hand: an upper arm, a forearm, a hooked thumb and four long fingers with skin stretched between them.
 import * as THREE from 'three';
-import { merge, tube } from './land.js';
+import { merge, tube } from '../ranger/shapes.js';
 import { lerp } from './util.js';
 
 const V3 = THREE.Vector3, v = (x, y, z) => new V3(x, y, z);

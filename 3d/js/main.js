@@ -6,10 +6,13 @@ import { Rules, ADJ, WARN } from './rules.js';
 import { CAVES, heightAt, toWorld, trail, paintAt, DIRT, solidsNear } from './world.js';
 import { makeMaps, makeGround, makeLake, makeGrass, makeTrees, makeBoulders, makeCaves, groundUniforms } from './land.js';
 import { makeSky } from './sky.js';
+import { cull } from './cull.js';
 import { makeEgg } from './egg.js';
 import { makePost } from './post.js';
 import { makeTextures } from './textures.js';
-import { Hero, Wumpus, Bats, Puffs, indoor } from './actors.js';
+import { Wumpus, Bats, Puffs } from './actors.js';
+import { Ranger } from '../ranger/ranger.js';
+import { indoor } from '../ranger/shapes.js';
 import { caveInside, mouthPoint, cragAt } from './cavesdf.js';
 import { Input } from './input.js';
 import { Player, widen } from './player.js';
@@ -41,15 +44,16 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(58, 1, 0.1
 const breathe = () => new Promise(r => setTimeout(r, 0));            // let the page redraw between heavy steps
 
 const rules = new Rules(), input = new Input(canvas), player = new Player(camera), sound = new Sound(), hud = new Hud(rules), touch = new Touch(input), pad = new Pad(input, touch, { lost: () => { if (state === 'play' && !paused) { openDialog('pause'); $('live').textContent = 'The controller was unplugged. The game is paused.'; } } });
+scene.onBeforeRender = (r, s, view) => cull(view);      // skip whatever this view can't see
 let grass, caves, sky, post, hero, wumpus, bats, puffs, archery;
 async function build() {
   const step = async (t, f) => { $('loading').textContent = t; await breathe(); f(); };
   await step('Weathering the stone…', () => makeTextures(renderer, options.quality === 'low' || PHONE ? 512 : 1024));
   await step('Raising the hills…', () => { makeMaps(); scene.add(makeGround(PHONE), makeLake()); });
-  await step('Planting the woods…', () => { scene.add(makeTrees(PHONE), makeBoulders()); grass = makeGrass(1); scene.add(grass); });
+  await step('Planting the woods…', () => { scene.add(makeTrees(PHONE), makeBoulders(PHONE)); grass = makeGrass(1); scene.add(grass); });
   await step('Carving the caves…', () => { caves = makeCaves(PHONE); scene.add(caves.group); });
   await step('Waking the wumpus…', () => {
-    sky = makeSky(scene); post = makePost(renderer); hero = new Hero(scene); wumpus = new Wumpus(scene, PHONE); bats = new Bats(scene, PHONE); puffs = new Puffs(scene); egg = makeEgg(renderer, wumpus, caves.plaque); archery = new Archery(scene, player, camera);
+    sky = makeSky(scene); post = makePost(renderer); hero = new Ranger(scene, { ground: heightAt }); wumpus = new Wumpus(scene, PHONE); bats = new Bats(scene, PHONE); puffs = new Puffs(scene); egg = makeEgg(renderer, wumpus, caves.plaque); archery = new Archery(scene, player, camera);
     connect();
   });
   try { await document.fonts.load('700 92px "Atkinson Hyperlegible"'); await document.fonts.load('40px "Pirata One"'); } catch { /* fall back to system fonts */ }

@@ -99,21 +99,36 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
   .touch #say { bottom: calc(var(--b) + 226px); max-width: 92vw; } .touch .hint { bottom: calc(var(--b) + 190px); } .touch .beast { top: calc(var(--t) + 200px); white-space: nowrap; }
   .touch .mini { top: calc(var(--t) + 56px); right: var(--r); } .touch #titlecard { top: 38%; }
 }
-/* Sideways, the cave panel sits top centre, so both thumbs have the lower corners to themselves. */
+/* Sideways, the cave panel shrinks to one thin bar: this cave's number, a symbol for each danger, then the caves its trails lead to.
+   The words are still there for screen readers. */
+#senses .sign { display: none; }
 @media (orientation: landscape) {
-  .touch .vitals { flex-direction: column; align-items: flex-start; gap: 6px; }
-  .touch .here { left: 50%; transform: translateX(-50%); top: var(--t); width: min(430px, calc(100vw - 2 * (max(var(--l), var(--r)) + 172px))); padding: 5px 10px 7px; border-left: 0; border-top: 3px solid var(--glow); display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 12px; }
-  .touch .here h2 { font-size: 22px; white-space: nowrap; } .touch #senses { margin: 0; } .touch #trails { grid-column: 1 / -1; margin-top: 5px; }
-  .touch #hud:has(#beast:not([hidden])) .here { top: calc(var(--t) + 42px); } .touch .beast { white-space: nowrap; } .touch #titlecard { top: 42%; }
-  .touch #hud:has(#awaybtn:not([hidden])) .here { display: none; }      /* aiming: nothing in front of the target, whose label names the cave */
+  .touch #hud { --t: max(6px, env(safe-area-inset-top)); }
+  .touch .words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .touch .here { left: 50%; transform: translateX(-50%); top: var(--t); width: max-content; height: 36px; padding: 0 4px 0 12px; display: flex; align-items: center; gap: 10px; border-left: 0; border-radius: 18px; } .touch .here.away { display: none; }
+  .touch .here h2 { font: 700 21px/1 "Atkinson Hyperlegible", system-ui, sans-serif; color: var(--gold); }
+  .touch #senses { display: flex; gap: 7px; margin: 0; } .touch #senses li { padding: 0; gap: 0; } .touch #senses svg { width: 24px; height: 24px; } .touch #senses .sign { display: inline; font-weight: 700; font-size: 19px; line-height: 1; } .touch #senses:not(:has(svg, .sign)) { display: none; }
+  .touch #trails { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; padding-left: 10px; border-left: 2px solid var(--rim); }
+  /* The buttons look thin, but the space you can tap reaches 46px tall. */
+  .touch #trails button { position: relative; width: 46px; min-height: 28px; height: 28px; padding: 0; font-size: 17px; line-height: 1; border-radius: 14px; } .touch #trails button::after { content: ""; position: absolute; inset: -6px -3px -12px; }
+  .touch .vitals { height: 36px; gap: 8px; } .touch #hearts svg { width: 20px; height: 20px; } .touch #hearts { gap: 2px; } .touch .quiver { gap: 5px; padding: 1px 9px 1px 7px; } .touch #quiver svg:not(:first-child), .touch #arrowword { display: none; } .touch #quiver svg.spent { opacity: 1; }
+  .touch .mini { right: calc(var(--r) + 50px); } .touch .mini canvas { width: 88px; height: 88px; } .touch #pausebtn { width: 44px; height: 44px; min-height: 44px; }
+  .touch .beast { top: calc(var(--t) + 44px); height: 32px; padding: 0 12px 0 6px; gap: 6px; border-radius: 16px; white-space: nowrap; }
+  .touch #say { bottom: var(--b); font-size: 15px; line-height: 1.3; padding: 5px 14px; } .touch .hint { bottom: calc(var(--b) + 2px); } .touch #hud:has(#say.on) .hint { display: none; } .touch #titlecard { top: 30%; }
+  .touch .pad { width: 176px; height: 152px; } .pad .round { width: 66px; height: 66px; } .pad .shoot { width: 88px; height: 88px; } #lockbtn { right: 11px; top: -6px; } #jumpbtn, #awaybtn { right: 98px; bottom: 0; } #awaybtn svg { width: 20px; height: 20px; } #awaybtn span { width: 44px; margin: 0 auto; line-height: 1; }
 }
-@media (orientation: landscape) and (max-width: 740px) { .touch .here { grid-template-columns: 1fr; } .touch .here h2 { font-size: 20px; } .touch #senses li { font-size: 14px; line-height: 1.15; } }
+/* Nothing may leave the screen: wide messages wrap, and stay between the notch and the edges. */
+.touch .hint { white-space: normal; width: max-content; max-width: calc(100vw - var(--l) - var(--r)); text-align: center; } .touch #hud.cinema #say { max-width: calc(100vw - var(--l) - var(--r) - 24px); }
+@media (orientation: landscape) { .touch .hint { max-width: calc(100vw - 2 * 196px - var(--l) - var(--r)); } }
+html, button { touch-action: manipulation; }
 /* small screens: menus */
 @media (max-width: 620px), (max-height: 520px) {
   .screen { padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); } h1 { font-size: clamp(46px, 13vmin, 72px); margin-bottom: 10px; } .lead { font-size: 17px; } .small { font-size: 15px; margin-top: 12px; } #loading { margin: 8px 0 4px; }
-  dialog, dialog.wide { width: 100%; max-width: calc(100vw - 16px); max-height: calc(100dvh - 12px); padding: 16px 18px 20px; } dialog h2 { font-size: 34px; margin-bottom: 8px; } .opts { gap: 12px 14px; } .opts select, .opts input[type=range] { width: 136px; min-height: 44px; } table { font-size: 15px; } td, th { padding-right: 6px; }
+  /* Pop-ups fit inside the safe part of the screen, clear of the notch and the home bar. svh is the height with the browser's bars showing. */
+  dialog, dialog.wide { inset: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: auto; height: fit-content; max-width: none; max-height: calc(100vh - 12px); max-height: calc(100svh - max(6px, env(safe-area-inset-top)) - max(6px, env(safe-area-inset-bottom))); padding: 16px 18px 20px; overscroll-behavior: contain; }
+  #end, #pause, #options { max-width: 560px; } dialog h2 { font-size: 34px; margin-bottom: 8px; } .opts { gap: 12px 14px; } .opts select, .opts input[type=range] { width: 136px; min-height: 44px; } table { font-size: 15px; } td, th { padding-right: 6px; }
 }
-@media (max-height: 520px) and (orientation: landscape) { #pause .col { grid-template-columns: 1fr 1fr; } .mapwrap { grid-template-columns: minmax(0, 1fr) 1fr; } #bigmap { max-height: 74vh; } #maptext { max-height: none; } }
+@media (max-height: 520px) and (orientation: landscape) { #pause .col { grid-template-columns: 1fr 1fr; } dialog { padding: 12px 18px 14px; } dialog h2 { font-size: 30px; margin-bottom: 6px; } .mapwrap { grid-template-columns: minmax(0, 1fr) 1fr; } #bigmap { max-height: 74vh; } #maptext { max-height: none; } }
 
 /* ---------- controller ---------- */
 .padmode, .padmode #view { cursor: none; } .padmode :focus { outline: 3px solid var(--gold); outline-offset: 3px; } .padmode #view:focus, .padmode h2:focus { outline: none; } .padmode .mini span { display: none; }

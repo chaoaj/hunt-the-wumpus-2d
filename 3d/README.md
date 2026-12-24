@@ -84,7 +84,7 @@ The touch controls appear after the first touch, and go away again if you use a 
 | --- | --- |
 | Walk, run | Left thumb on the left side. Push past the ring to run |
 | Look | Drag anywhere else |
-| Follow a trail | Tap a trail button, such as "To 12" |
+| Follow a trail | Tap the number of the cave you want |
 | Lock on, next target | Tap **Lock on**, then **Next** |
 | Shoot | Tap to draw and shoot, or hold, drag to aim, and let go |
 | Put the arrow away | Tap **Put away** |
@@ -97,7 +97,7 @@ On an iPhone, add the page to the home screen to play full screen. Phones start 
 
 ## How walking works
 
-`js/gait.js` moves the feet first and works out the legs from them.
+`ranger/gait.js` moves the feet first and works out the legs from them.
 
 1. `stride()` picks the step length for the current speed, and how long each foot stays down: over half the time in a walk, about a fifth in a sprint.
 2. `step()` places a foot. While planted it moves back at exactly the ranger's speed, so it doesn't skate. Then it peels off at the heel and swings forward.
@@ -114,8 +114,8 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 
 ## How the surfaces work
 
-1. `makeTextures()` in `js/textures.js` paints eleven repeating textures with a shader when the game starts. Each pixel stores a height, a tilt (a normal map) and a tone.
-2. `tri()` in `js/materials.js` lays a texture on any shape without UV coordinates. It reads the texture from the front, side and top, and blends by which way the surface faces. This is triplanar mapping.
+1. `makeTextures()` in `ranger/textures.js` paints eleven repeating textures with a shader when the game starts. Each pixel stores a height, a tilt (a normal map) and a tone.
+2. `tri()` in `ranger/toon.js` lays a texture on any shape without UV coordinates. It reads the texture from the front, side and top, and blends by which way the surface faces. This is triplanar mapping.
 3. The tilt bends the surface normal, so light picks out cracks, pebbles and threads that aren't in the mesh.
 4. On the trails, the shader also slides the dirt texture by its own height as you look across it, so pebbles seem to stand up. This is parallax mapping.
 5. The wumpus's fur is 26 thin copies of his body, each a little larger. Every copy draws only the hairs long enough to reach it. This is shell rendering.
@@ -129,6 +129,22 @@ The body, arms and head follow the same beat. The wumpus uses the same code at 2
 - **Pits.** The floor is cut into slabs by giving each point to its nearest seed (a Voronoi pattern). The slabs let go from the middle outwards and fall with you down a shaft carved from 3D noise. With reduced motion on, the camera stays at the top and the scene fades early.
 - **Crystals.** The shader follows your line of sight a short way into the stone and adds up the cracks and cloudy patches it meets, so they seem to sit inside.
 - **Signposts.** Each vertex knows its place along and across the grain, so the wood lines follow the plank and bend round knots.
+- **Brambles.** The bushes are wild blackberries. `js/bush.js` grows long thorny canes from one clump, arches them over, and hangs leaves in fives along them, with late flowers and berries from green to black.
+- **Flowers.** Each flower is a shallow dish, and the shader draws the petals on it, so the edges are soft and rounded. There are ox-eye daisies, buttercups, cranesbill and poppies.
+
+## How it stays fast
+
+`js/cull.js` runs just before each picture is drawn:
+
+- Grass, flowers and pebbles are cut into square tiles. Tiles out of view are skipped, and distant ones use fewer triangles.
+- Trees, brambles, boulders, caves and crystals out of view are skipped, unless their shadow could reach into it. Distant ones swap to a simpler shape.
+- The mountains are cut into slices, so those behind you aren't drawn.
+
+On **Automatic** graphics, the game also draws fewer pixels, then less grass, if frames are slow.
+
+## Using the ranger in another project
+
+He has a folder of his own, `ranger`, which needs only Three.js. Copy it and follow [its guide](ranger/README.md). Open `ranger/demo.html` to see him by himself.
 
 ## What you can hear
 
@@ -151,7 +167,7 @@ The signpost where you wake up has a wood-burned carving on it. Click or tap it,
 ## Accessibility
 
 - The whole game can be played from the keyboard. Keys 1, 2 and 3 walk a trail for you.
-- On touch, nothing needs a drag or a long hold: trail buttons walk for you, **Lock on** aims, and a tap shoots. Buttons are at least 44 pixels. The game works upright and sideways.
+- On touch, nothing needs a drag or a long hold: trail buttons walk for you, **Lock on** aims, and a tap shoots. Buttons are at least 44 pixels. The game works upright and sideways. Sideways, the cave panel is one thin bar: this cave's number, a symbol for each danger nearby (`?` if you haven't explored it), and the caves its trails lead to. Screen readers still get the full words. Messages and pop-ups stay clear of the notch and the home bar.
 - Every message is written on screen and announced from a live region (`role="status"`). The map has a text version beside it.
 - Warnings, target states and map marks use words and shapes as well as colour. Text meets WCAG AA contrast.
 - **Options** has reduced motion, always-on cave numbers, look speed and volume. Reduced motion is on from the start if your system asks for it.
@@ -168,14 +184,18 @@ The signpost where you wake up has a wood-burned carving on it. Click or tap it,
 | `js/props.js` | Crystals and signposts |
 | `js/birds.js` | Geese, hawks and swallows |
 | `js/pit.js` | The pits: the shaft, the breaking floor and everything that falls |
-| `js/materials.js` | Shared cel shading, haze and cloud shadows |
-| `js/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood, sand, knit and quilting textures, painted by the graphics card at start-up |
+| `js/cull.js` | Skips what the camera can't see, and simplifies what is far away |
+| `js/bush.js` | The blackberry brambles |
+| `ranger/toon.js` | Shared cel shading, haze and cloud shadows. `js/materials.js` passes it on to the rest of the game |
+| `ranger/textures.js` | Rock, dirt, turf, bark, cloth, leather, wood, sand, knit and quilting textures, painted by the graphics card at start-up |
 | `js/sky.js`, `js/post.js` | Sky and time of day. Contact shading, glow, light shafts and colour |
-| `js/face.js` | The ranger's sculpted face, eyes, hair and beard |
-| `js/actors.js` | The ranger, the wumpus, the bats and dust |
+| `ranger/ranger.js` | The ranger, his cape, bow and sail |
+| `ranger/face.js` | The ranger's sculpted face, eyes, hair and beard |
+| `js/actors.js` | The wumpus, the bats and dust |
 | `js/beast.js` | The wumpus's body, face and teeth, sculpted from blended shapes and fitted to his joints |
 | `js/bat.js` | The super bats: fur, faces, and wings with finger bones |
-| `js/gait.js` | How legs walk and run |
+| `ranger/gait.js` | How legs walk and run |
+| `ranger/shapes.js`, `ranger/util.js` | Building blocks for characters, and small math helpers |
 | `js/player.js`, `js/input.js` | Movement, camera, keyboard and mouse |
 | `js/touch.js`, `js/pad.js` | Touch controls, game controllers |
 | `js/aim.js` | Targeting and arrows |

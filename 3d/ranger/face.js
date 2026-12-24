@@ -1,6 +1,6 @@
 // The ranger's head: a sphere sculpted by adding soft bumps and hollows, then painted and given hair.
 import * as THREE from 'three';
-import { toon, NOISE, RIM } from './materials.js';
+import { toon, NOISE, RIM } from './toon.js';
 import { LAYER as L } from './textures.js';
 import { lerp, smooth } from './util.js';
 
@@ -21,6 +21,7 @@ const THUMB = [
 ];
 const bump = (x, y) => { let z = 0; for (const [cx, cy, w, h, d] of THUMB) { const f = c => Math.exp(-(((x - c) / w) ** 2) - ((y - cy) / h) ** 2); z += d * (cx ? f(cx) + f(-cx) : f(0)); } return z; };
 
+const from = new THREE.Vector3();
 export function sculpt(shape) {
   return shape(110, 88, (x, y, z) => {
     let a = Math.atan2(x, z); a -= 0.62 * Math.sin(a);                  // crowd the points toward the face, where the detail is
@@ -74,9 +75,12 @@ export function makeFace(head, { shape, mesh, joint, indoor }) {
 
   // Hair: copies of the skin where hair grows, each a little further out, with only strand tips drawn on the outer ones.
   const p = geometry.attributes.position, n = geometry.attributes.normal, len = new Float32Array(p.count); for (let i = 0; i < p.count; i++) len[i] = hairAt(p.getX(i), p.getY(i), p.getZ(i));
+  // Hair under the hood lies flat, so none of it pokes through the cloth.
   const N = 13, map = new Map(), P = [], Q = [], S = [], H = [], I = [], idx = geometry.index.array, tri = [];
   for (let t = 0; t < idx.length; t += 3) { const v = [idx[t], idx[t + 1], idx[t + 2]]; if (v.some(i => len[i] > 0.0004)) tri.push(v.map(i => { if (!map.has(i)) map.set(i, map.size); return map.get(i); })); }
-  const used = [...map.keys()]; for (let k = 0; k < N; k++) { for (const i of used) { P.push(p.getX(i), p.getY(i), p.getZ(i)); Q.push(n.getX(i), n.getY(i), n.getZ(i)); S.push(k / (N - 1)); H.push(len[i]); } for (const t of tri) I.push(...t.map(i => i + k * used.length)); }
+  const used = [...map.keys()]; for (let k = 0; k < N; k++) { for (const i of used) { P.push(p.getX(i), p.getY(i), p.getZ(i)); Q.push(n.getX(i), n.getY(i), n.getZ(i)); S.push(k / (N - 1)); H.push(len[i] * (p.getY(i) > 0.05 && p.getZ(i) < 0.055 ? 0.25 : 1)); } }
+  // Every third layer comes first in the list, so from further off the graphics card can stop after those.
+  const order = [...Array(N).keys()].sort((a, b) => (a % 3 > 0) - (b % 3 > 0)); for (const k of order) for (const t of tri) I.push(...t.map(i => i + k * used.length));
   const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hg.setAttribute('normal', new THREE.Float32BufferAttribute(Q, 3)); hg.setAttribute('aShell', new THREE.Float32BufferAttribute(S, 1)); hg.setAttribute('aLen', new THREE.Float32BufferAttribute(H, 1)); hg.setIndex(I);
   const hair = mesh(hg, toon({ color: '#33231a' }, { uniforms, fPars: 'varying float vS; varying vec3 vP; varying float vH; uniform float uIndoor;', vPars: 'attribute float aShell; attribute float aLen; varying float vS; varying vec3 vP; varying float vH;',
     // Beard hair hangs down, brows sweep outward, and hair on the head is brushed up and back.
@@ -86,10 +90,12 @@ export function makeFace(head, { shape, mesh, joint, indoor }) {
       float h=h31(floor(q)), clump=vnoise3(vP*vec3(170.,60.,170.)); if(vH<.0006||(s>.01&&(h*.72+clump*.42<s||length(fract(q)-.5)>.78*(1.-s*.5)))||(s<.35&&h>smoothstep(.0008,.0060,vH)*1.15)) discard;
       diffuseColor.rgb*=(.52+.85*s)*(.72+.55*h)*mix(vec3(1.),vec3(1.22,1.04,.88),clump);
       // Grey comes in at the temples and through the sides and tip of the beard, one hair at a time. The moustache and brows stay dark.
-      float temple=smoothstep(.070,.094,abs(vP.x))*smoothstep(.095,.05,vP.y), low=smoothstep(-.070,-.100,vP.y)*.75+smoothstep(.040,.075,abs(vP.x))*smoothstep(-.02,-.05,vP.y)*.55; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.385,.37)*(.45+.75*s)*(.75+.4*h),step(1.-.40*clamp(temple+low,0.,1.),h31(floor(q)+41.))*(1.-browy)); `,
+      float temple=smoothstep(.070,.094,abs(vP.x))*smoothstep(.095,.05,vP.y), low=smoothstep(-.070,-.100,vP.y)*.75+smoothstep(.040,.075,abs(vP.x))*smoothstep(-.02,-.05,vP.y)*.55; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.40,.385,.37)*(.45+.75*s)*(.75+.4*h),step(1.-.40*clamp(temple+low,0.,1.),h31(floor(q)+41.))*(1.-browy)*smoothstep(3.,.8,length(fwidth(q)))); `,
     fLight: `${lit} outgoingLight+=diffuseColor.rgb*uSunCol*pow(saturate(dot(normal,normalize(normalize(vViewPosition)+mat3(viewMatrix)*uSun))),14.)*.35;` }), at);
   hair.receiveShadow = true;
   // Blink now and then, and let the eyes wander a little.
+  const some = tri.length * 3 * order.filter(k => k % 3 === 0).length, spot = new THREE.Vector3(); hair.castShadow = false;
+  hair.onBeforeRender = (r, s, view) => hg.setDrawRange(0, spot.setFromMatrixPosition(hair.matrixWorld).distanceTo(view.getWorldPosition(from)) / view.zoom * Math.tan(view.fov * 0.00873 || 0.5) > 1.9 ? some : Infinity);
   return t => { const c = (t * 0.27) % 1, twice = Math.floor(t * 0.27) % 4 === 0, b = Math.max(1 - Math.abs(c - 0.02) / 0.02, twice ? 1 - Math.abs(c - 0.09) / 0.02 : 0, 0), gx = Math.sin(t * 0.7) * Math.sin(t * 0.31) * 0.16, gy = Math.sin(t * 0.43) * 0.05; for (const e of eyes) { e.top.rotation.x = lerp(-0.13 + gy * 0.6, 0.62, b); e.low.rotation.x = lerp(-0.01, -0.08, b); e.look.rotation.set(gy, gx, 0); } };
 }
 const lashMat = uniforms => toon({ color: '#1c100a' }, { uniforms });
