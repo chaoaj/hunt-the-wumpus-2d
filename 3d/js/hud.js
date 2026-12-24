@@ -39,13 +39,15 @@ export class Hud {
   }
   // near: the cave you are beside. inside: whether you are in it.
   place(near, inside) {
-    const r = this.rules, key = [this.touch, this.pad, near, inside, r.arrows, r.roaming?.from, [...r.senses].join('|'), r.visited.size, r.known.size, r.perm.join()].join(); if (key === this.placeKey) return; this.placeKey = key;
+    const r = this.rules, key = [this.touch, this.pad, near, inside, r.arrows, r.roaming?.from, [...r.senses].join('|'), JSON.stringify([...r.trace]), r.visited.size, r.known.size, r.perm.join()].join(); if (key === this.placeKey) return; this.placeKey = key;
     if (near < 0) { $('place').textContent = 'The open valley'; $('place').parentElement.classList.add('away'); $('senses').innerHTML = '<li>Follow a trail or a signpost to a cave.</li>'; $('trails').innerHTML = ''; return; }
     const seen = r.senses.get(near), k = r.known.get(near); $('place').innerHTML = `<span class="words">${inside ? 'In' : 'By'} cave </span>${r.label(near)}`; $('place').parentElement.classList.remove('away');
     const say = t => `<span class="words">${t}</span>`, sign = t => `<b class="sign" aria-hidden="true">${t}</b>`;      // sideways on a phone, words are for screen readers and signs take their place
-    $('senses').innerHTML = k === 'bat' ? `<li>${sign('!')}${ICON.bat}${say('Super bats live here.')}</li>` : k === 'pit' ? `<li>${sign('!')}${ICON.pit}${say('There is a bottomless pit in here.')}</li>`
-      : r.visited.has(near) && seen ? (seen.length ? seen.map(s => `<li>${ICON[s]}${say(WARN[s])}</li>`).join('') : `<li>${say('All is quiet one trail away.')}</li>`) : k === 'clear' ? `<li>${sign('–')}${say('Your arrow found nothing here.')}</li>` : `<li>${sign('?')}${say('Not explored. Step inside to sense what is nearby.')}</li>`;
-    $('trails').innerHTML = ADJ[near].map((n, i) => this.touch ? `<li><button data-trail="trail${i + 1}" aria-label="Walk the trail to cave ${r.label(n)}"><span class="words">To </span>${r.label(n)}</button></li>` : `<li><kbd>${this.pad ? '←↑→'[i] : i + 1}</kbd> to cave ${r.label(n)}</li>`).join('');
+    $('senses').innerHTML = inside && r.hz[near] === 'wumpus' ? `<li>${sign('!')}${ICON.wumpus}${say('The wumpus is in here with you!')}</li>` : k === 'bat' ? `<li>${sign('!')}${ICON.bat}${say('Super bats live here.')}</li>` : k === 'pit' ? `<li>${sign('!')}${ICON.pit}${say('There is a bottomless pit in here.')}</li>`
+      : r.visited.has(near) && seen ? (seen.length ? seen.map(s => `<li>${ICON[s]}${say(s === 'wumpus' ? `${WARN[s]} <b>${r.clue(near)}</b>` : WARN[s])}</li>`).join('') : `<li>${say(r.roaming ? 'The wumpus is on the move.' : 'All is quiet one trail away.')}</li>`) : k === 'clear' ? `<li>${sign('–')}${say('Your arrow found nothing here.')}</li>` : `<li>${sign('?')}${say('Not explored. Step inside to sense what is nearby.')}</li>`;
+    // The smell's symbol marks the trail he seems to be down: with ! if he must be there, with ? if not.
+    const tr = r.trace.get(near), whiff = n => tr?.guess === n ? `<span class="whiff" aria-hidden="true">${ICON.wumpus}${tr.left === 1 ? '!' : '?'}</span>` : '';
+    $('trails').innerHTML = ADJ[near].map((n, i) => this.touch ? `<li><button data-trail="trail${i + 1}" aria-label="Walk the trail to cave ${r.label(n)}${tr?.guess === n ? '. The smell is strongest there' : ''}"><span class="words">To </span>${r.label(n)}${whiff(n)}</button></li>` : `<li><kbd>${this.pad ? '←↑→'[i] : i + 1}</kbd> to cave ${r.label(n)}${whiff(n)}</li>`).join('');
   }
   sensesText(i) {
     const s = this.rules.sensesAt(i); return [`You are in cave ${this.rules.label(i)}.`, ...(s.length ? s.map(k => WARN[k]) : ['All is quiet.']), `Trails lead to caves ${list(ADJ[i].map(n => this.rules.label(n)))}.`];
@@ -66,10 +68,12 @@ export class Hud {
     const said = `${who}|${state}|${locked}`; if (locked && this.markFor !== said) { this.markFor = said; $('live').textContent = `${who}, ${dist} metres. ${state}.`; }
   }
   stamina(s, tired) { const e = $('stamina'); e.toggleAttribute('hidden', s >= 0.999); e.classList.toggle('tired', tired); $('stam').style.strokeDasharray = `${s * 100} 100`; }
-  beast(b, player) {
+  // left: seconds until he attacks, if you are face to face in his cave.
+  beast(b, player, left) {
     $('beast').hidden = !b; if (!b) return; const d = Math.hypot(b.pos.x - player.pos.x, b.pos.z - player.pos.z), a = Math.atan2(b.pos.x - player.pos.x, b.pos.z - player.pos.z) - player.camYaw; const q = Math.atan2(Math.sin(a), Math.cos(a));
     $('beastdir').setAttribute('transform', `rotate(${-q * 180 / Math.PI} 12 12)`); const where = Math.abs(q) < 0.6 ? 'ahead' : Math.abs(q) > 2.4 ? 'behind you' : q > 0 ? 'to your left' : 'to your right';
-    const m = Math.round(d / 5) * 5, t = this.touch && innerWidth > innerHeight ? `Wumpus ${m} m` : `Wumpus on the run, ${m} m ${where}`;      // the arrow beside it already shows the way if (this.bt !== t) $('beasttext').textContent = this.bt = t;
+    const m = Math.round(d / 5) * 5, t = left !== undefined ? `Shoot or run! ${Math.max(1, Math.ceil(left))}` : this.touch && innerWidth > innerHeight ? `Wumpus ${m} m` : `Wumpus on the run, ${m} m ${where}`;      // the arrow beside it already shows the way
+    if (this.bt !== t) $('beasttext').textContent = this.bt = t;
   }
   names(on, camera, caves) {
     this.labels.forEach((s, i) => { if (!on) { s.hidden = true; return; } const c = CAVES[i], p = this.project(tmp.set(c.x, c.y + 13.5, c.z), camera); s.hidden = !p.on; if (p.on) { s.textContent = this.rules.label(i); s.className = caves.isLit(i) ? 'lit' : ''; s.style.transform = `translate(calc(${p.x}px - 50%),${p.y}px)`; } });
@@ -88,7 +92,7 @@ export class Hud {
       const [a, b] = P(c.x, c.z); if (a < -60 || b < -60 || a > W + 60 || b > W + 60) return; const v = r.visited.has(i), haz = over ? r.hz[i] : ['bat', 'pit'].includes(r.known.get(i)) ? r.known.get(i) : null;
       x.beginPath(); x.arc(a, b, R, 0, 7); x.fillStyle = haz ? '#120f0b' : v ? '#ffd27a' : '#120f0b'; x.fill(); x.setLineDash(v || haz ? [] : [9, 7]); x.lineWidth = 4; x.strokeStyle = haz ? COL[haz] : v ? '#f3ecdf' : '#d3c5b0'; x.stroke(); x.setLineDash([]);
       x.fillStyle = v && !haz ? '#120f0b' : '#f3ecdf'; x.font = font((big ? 32 : 36) * z); x.fillText(r.label(i), a, b + 2);
-      if (!big) return; const word = haz ? NAME[haz] : r.known.get(i) === 'clear' ? 'Empty' : ''; if (word) { x.font = font(25 * z); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.strokeText(word, a, b + 48 * z); x.fillStyle = COL[haz] || '#f3ecdf'; x.fillText(word, a, b + 48 * z); }
+      if (!big) return; const hot = !over && !haz && [...r.trace.values()].filter(t => t.guess === i).sort((p, q) => p.left - q.left)[0], word = hot ? (hot.left === 1 ? 'Wumpus!' : 'Wumpus?') : haz ? NAME[haz] : r.known.get(i) === 'clear' ? 'Empty' : ''; if (word) { x.font = font(25 * z); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.strokeText(word, a, b + 48 * z); x.fillStyle = hot ? COL.wumpus : COL[haz] || '#f3ecdf'; x.fillText(word, a, b + 48 * z); }
       const s = over ? [] : r.senses.get(i) || []; s.forEach((q, j) => { const img = this.icon(q); if (img.complete) { const u = a + (j - (s.length - 1) / 2) * 44 * z, w = b - 54 * z; x.fillStyle = '#120f0b'; x.beginPath(); x.arc(u, w, 22 * z, 0, 7); x.fill(); x.drawImage(img, u - 17 * z, w - 17 * z, 34 * z, 34 * z); } });
     });
     if (beast) { const [a, b] = P(beast.pos.x, beast.pos.z); x.font = font(big ? 28 : 30); x.lineWidth = 8; x.strokeStyle = '#120f0b'; x.fillStyle = '#ff9585'; x.beginPath(); x.arc(a, b, 14, 0, 7); x.stroke(); x.fill(); x.strokeText('Wumpus', a, b - 32); x.fillText('Wumpus', a, b - 32); }
@@ -99,7 +103,7 @@ export class Hud {
   describe(canvas) {
     const r = this.rules, at = k => list([...Array(20).keys()].filter(i => r.hz[i] === k).map(i => r.label(i))) || 'none', lines = [];
     if (r.result) lines.push(at('wumpus') === 'none' ? 'The wumpus was out in the open.' : `The wumpus was in cave ${at('wumpus')}.`, `Pits: caves ${at('pit')}.`, `Super bats: ${at('bat') === 'none' ? 'none left' : 'caves ' + at('bat')}.`);
-    else for (const i of [...r.visited].sort((a, b) => r.label(a) - r.label(b))) { const s = r.senses.get(i), k = r.known.get(i); lines.push(`Cave ${r.label(i)}: ${k === 'bat' ? 'super bats inside' : s?.length ? s.map(q => ({ wumpus: 'smells terrible', bat: 'rustling nearby', pit: 'cold wind nearby' })[q]).join(', ') : 'all quiet'}. Trails to ${list(ADJ[i].map(n => r.label(n)))}.`); }
+    else for (const i of [...r.visited].sort((a, b) => r.label(a) - r.label(b))) { const s = r.senses.get(i), k = r.known.get(i); lines.push(`Cave ${r.label(i)}: ${k === 'bat' ? 'super bats inside' : s?.length ? s.map(q => ({ wumpus: 'smells terrible', bat: 'rustling nearby', pit: 'cold wind nearby' })[q]).join(', ') : 'all quiet'}. ${r.clue(i)} Trails to ${list(ADJ[i].map(n => r.label(n)))}.`); }
     if (!r.result) for (const [i, k] of r.known) if (!r.visited.has(i)) lines.push(`Cave ${r.label(i)}: ${k === 'pit' ? 'bottomless pit' : k === 'bat' ? 'super bats' : 'nothing there when you shot'}.`);
     $('maptext').innerHTML = lines.map(l => `<p>${l}</p>`).join(''); canvas.setAttribute('aria-label', `Map of the valley. You are near cave ${r.label(r.cave)}. The list beside the map says what you know.`);
   }

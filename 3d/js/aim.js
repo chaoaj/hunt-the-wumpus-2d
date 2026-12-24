@@ -138,7 +138,7 @@ export class Archery {
     const mesh = this.pool.pop() || arrowMesh(), v = this.velocity(new THREE.Vector3(), this.draw), p = this.bow(new THREE.Vector3());
     mesh.position.copy(p); mesh.quaternion.setFromUnitVectors(Z, n.copy(v).normalize()); mesh.scale.setScalar(1.25); this.scene.add(mesh);
     const tail = new THREE.Mesh(this.trailGeo, this.trailMat); tail.scale.z = 0.01; mesh.add(tail);
-    this.flying.push({ mesh, tail, p, v, age: 0 }); this.player.shake = Math.max(this.player.shake, 0.22); this.events.shot?.(this.draw);
+    this.flying.push({ mesh, tail, p, v, age: 0, aim: this.target?.kind === 'cave' && this.onTarget() ? this.target.i : -1 });      // aim: the cave it was meant for this.player.shake = Math.max(this.player.shake, 0.22); this.events.shot?.(this.draw);
   }
   // Move real arrows. Runs even when the bow is down.
   fly(dt) {
@@ -150,7 +150,7 @@ export class Archery {
       if (Math.hypot(f.p.x, f.p.z) > EDGE + 2.5) r = { hit: 'away' };                  // out in the mountains, where nobody can fetch it
       this.flying.splice(this.flying.indexOf(f), 1); f.mesh.remove(f.tail);
       if (r.hit === 'ground' || r.hit === 'rock' || r.hit === 'tree') { f.mesh.position.addScaledVector(n, -0.55); this.stuck.push({ mesh: f.mesh, p: f.p.clone(), t: 0 }); } else { this.scene.remove(f.mesh); }
-      this.events.landed(r, f.p);
+      this.events.landed(r, f.p, f.aim);
     }
     // Walk near a spent arrow to pick it up, wherever it stuck.
     for (const s of [...this.stuck]) { s.t += dt; if (s.t > 0.5 && Math.hypot(s.p.x - this.player.pos.x, s.p.z - this.player.pos.z) < 3) { this.stuck.splice(this.stuck.indexOf(s), 1); this.scene.remove(s.mesh); this.events.picked(); } }

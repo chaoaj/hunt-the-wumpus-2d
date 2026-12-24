@@ -25,6 +25,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border: 1px soli
 #senses { margin: 6px 0 8px; } #senses li, .key li { display: flex; gap: 9px; align-items: center; line-height: 1.3; padding: 3px 0; }
 #senses svg, .key svg { flex: none; width: 24px; height: 24px; }
 #trails { display: flex; flex-wrap: wrap; gap: 5px 14px; } #trails li { white-space: nowrap; }
+.whiff { color: #ff9585; font-weight: 700; margin-left: 3px; white-space: nowrap; } .whiff svg { width: 17px; height: 17px; vertical-align: -3px; }
 .mini { position: absolute; right: 24px; bottom: 24px; display: grid; justify-items: center; gap: 4px; }
 .mini canvas { width: 210px; height: 210px; border-radius: 50%; border: 3px solid var(--rim); background: var(--glass); }
 .mini span { padding: 1px 8px; background: var(--glass); border-radius: 6px; font-size: 15px; }
@@ -110,6 +111,7 @@ table { border-collapse: collapse; width: 100%; } th, td { text-align: left; pad
   .touch #senses { display: flex; gap: 7px; margin: 0; } .touch #senses li { padding: 0; gap: 0; } .touch #senses svg { width: 24px; height: 24px; } .touch #senses .sign { display: inline; font-weight: 700; font-size: 19px; line-height: 1; } .touch #senses:not(:has(svg, .sign)) { display: none; }
   .touch #trails { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; padding-left: 10px; border-left: 2px solid var(--rim); }
   /* The buttons look thin, but the space you can tap reaches 46px tall. */
+  .touch #trails .whiff { margin-left: 1px; font-size: 15px; } .touch #trails .whiff svg { display: none; }
   .touch #trails button { position: relative; width: 46px; min-height: 28px; height: 28px; padding: 0; font-size: 17px; line-height: 1; border-radius: 14px; } .touch #trails button::after { content: ""; position: absolute; inset: -6px -3px -12px; }
   .touch .vitals { height: 36px; gap: 8px; } .touch #hearts svg { width: 20px; height: 20px; } .touch #hearts { gap: 2px; } .touch .quiver { gap: 5px; padding: 1px 9px 1px 7px; } .touch #quiver svg:not(:first-child), .touch #arrowword { display: none; } .touch #quiver svg.spent { opacity: 1; }
   .touch .mini { right: calc(var(--r) + 50px); } .touch .mini canvas { width: 88px; height: 88px; } .touch #pausebtn { width: 44px; height: 44px; min-height: 44px; }

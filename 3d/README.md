@@ -31,10 +31,12 @@ They match the 2D game: 20 caves with 3 trails each, 1 wumpus, 2 caves of super 
 | Arrows do nothing to bats | An arrow kills the bats and makes that cave safe, without waking the wumpus |
 | A missed arrow tells you nothing | An arrow that falls into a pit gives the pit away |
 | A woken wumpus moves in an instant | He runs across the valley to his new cave, and you can shoot him on the way |
-| The wumpus always eats you | He eats you in a cave. In the open each hit costs 1 of 3 hearts |
+| The wumpus always eats you | Walk in on him and you have 6 seconds (8 on touch) to shoot him or get out. In the open each hit costs 1 of 3 hearts |
+| A smell only says he is near | It also points to one cave: right 1 time in 2, 3 in 4 with one cave ruled out, and always when only one is left |
+| Old smells stay on the map after he moves | The smells in every explored cave are updated when he settles |
 | Every shot uses an arrow | An arrow that misses the caves can be picked up again |
 
-A miss still wakes him 3 times in 4.
+A shot into a wrong cave still wakes him 3 times in 4. A shot at the right cave that misses always wakes him.
 
 The wumpus is a giant sasquatch here, about five metres tall. He ducks to get through a cave mouth.
 
