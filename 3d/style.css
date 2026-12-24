@@ -54,7 +54,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .4em; border: 1px soli
 /* ---------- menus ---------- */
 .screen { position: fixed; inset: 0; display: grid; align-items: end; padding: 0 0 7vh 6vw; background: linear-gradient(75deg, rgb(18 15 11 / .86), rgb(18 15 11 / .45) 42%, transparent 68%); overflow: auto; }
 .titlebox { max-width: 610px; } h1 { font: 400 clamp(64px, 9vw, 128px)/.88 "Pirata One", serif; margin-bottom: 20px; text-wrap: balance; }
-.lead { font-size: 21px; max-width: 32em; } .small { font-size: 16px; color: var(--soft); margin-top: 20px; } .version { font-size: 16px; font-weight: 700; color: var(--soft); margin-top: 8px; } #loading { min-height: 1.5em; margin: 14px 0 6px; color: var(--gold); }
+.lead { font-size: 21px; max-width: 32em; } .small { font-size: 16px; color: var(--soft); margin-top: 20px; } .version { font-size: 16px; font-weight: 700; color: var(--soft); margin-top: 4px; } .version a { display: inline-block; padding: 4px 0; margin-left: 14px; } #loading { min-height: 1.5em; margin: 14px 0 6px; color: var(--gold); }
 a { color: var(--glow); } .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .col { display: grid; gap: 10px; }
 button { font: inherit; font-weight: 700; min-height: 46px; padding: 8px 20px; color: var(--ink); background: #2a221a; border: 2px solid var(--rim); border-radius: 8px; cursor: pointer; } button:hover { background: #40342a; }
 button.big { background: var(--glow); color: #0c1a17; border-color: var(--glow); } button.big:hover { background: #8cf0dd; } button:disabled { background: #40382e; border-color: #7d6d5a; color: #d8cbb8; cursor: default; }

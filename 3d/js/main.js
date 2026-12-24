@@ -26,8 +26,8 @@ import { clamp, damp, dampAngle, lerp, smooth, wrapAngle } from './util.js';
 const $ = id => document.getElementById(id), V3 = THREE.Vector3;
 const canvas = $('view');
 
-// The game's version, shown on the title screen. Raise it with every update you publish: 1.1, 1.2 and so on.
-export const VERSION = '1.1';
+// The game's version, shown on the title screen. Raise it with every update you publish, and say what changed in release-notes.html.
+export const VERSION = '1.2';
 $('version').textContent = `Version ${VERSION}`;
 
 // ---------- OPTIONS ----------

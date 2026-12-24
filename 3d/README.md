@@ -6,6 +6,7 @@ It runs on a desktop or laptop with a mouse and keyboard or a game controller, a
 
 - **Play it:** [3D version](https://chaoaj.github.io/hunt-the-wumpus-2d/3d/) (production)
 - **Also:** [2D version](https://chaoaj.github.io/hunt-the-wumpus-2d/), which works fully with a screen reader
+- **Release notes:** [what changed in each version](https://chaoaj.github.io/hunt-the-wumpus-2d/3d/release-notes.html)
 - **Code:** [github.com/chaoaj/hunt-the-wumpus-2d](https://github.com/chaoaj/hunt-the-wumpus-2d)
 
 GitHub Pages updates the production page a minute or two after you push.
@@ -22,7 +23,7 @@ Then open <http://localhost:8000/3d/>. Nothing needs to be built or installed, a
 
 ## Version
 
-The title screen shows the version, starting at 1.0. To raise it, change `VERSION` near the top of `js/main.js` whenever you publish an update.
+The title screen shows the version, starting at 1.0. To raise it, change `VERSION` near the top of `js/main.js` whenever you publish an update, and add what changed to the top of [`release-notes.html`](release-notes.html). The title screen links to it.
 
 If the live page still shows the old number a few minutes after a push, your browser has kept old files. Reload with <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> on Windows).
 
